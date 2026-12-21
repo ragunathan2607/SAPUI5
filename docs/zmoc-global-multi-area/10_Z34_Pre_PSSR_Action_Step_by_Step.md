@@ -59,22 +59,42 @@ Use one workbench TR for code and one customizing TR for table entries (TVARVC g
 
 ---
 
-## Step 2 – ZMOC_ACT_CONFIG: PSSR waits for all Z34
+## Step 2 – ZMOC_ACT_CONFIG: rules for all PSSR templates
 
-1. Run **SM30** → table **ZMOC_ACT_CONFIG** → Maintain.
-2. New Entries, add these 5 rows:
+How a row reads: **Acty Temp.** can be **edited / notified** only when **Activity R** of the same MOC has status **Lifecycle**. If Activity R does not exist in that MOC, the row is skipped.
 
-| ZACT_TEMP (activity being edited) | ZACT_R_TEMP (required) | ZACT_STATUS |
-|---|---|---|
-| ZPSSR | ZPSSRAI | 09 |
-| ZALT_PSSR | ZPSSRAI | 09 |
-| ZPCS_PSSR | ZPSSRAI | 09 |
-| ZTLR_PSSR | ZPSSRAI | 09 |
-| ZBLD_PSSR | ZPSSRAI | 09 |
+All 5 PSSR templates need the same 4 rules. A MOC has only one PSSR variant (ZPSSR, or ZALT_PSSR, or a sub-type ZPCS/ZTLR/ZBLD_PSSR from TVARVC), so rows for the other variants are simply skipped.
 
-3. Save with the customizing TR.
+| # | Acty Temp. | Activity R | Lifecycle | Today |
+|---|---|---|---|---|
+| 1 | ZPSSR | ZG1_APP | Approved (07) | exists |
+| 2 | ZPSSR | ZPG_APP | Approved (07) | exists |
+| 3 | ZPSSR | **ZPSSRAI** | Completed (09) | **NEW** |
+| 4 | ZALT_PSSR | ZG1_APP | Approved (07) | exists |
+| 5 | ZALT_PSSR | ZPG_APP | Approved (07) | exists |
+| 6 | ZALT_PSSR | **ZPSSRAI** | Completed (09) | **NEW** |
+| 7 | ZPCS_PSSR | ZG1_APP | Approved (07) | **NEW** |
+| 8 | ZPCS_PSSR | ZPG_APP | Approved (07) | **NEW** |
+| 9 | ZPCS_PSSR | **ZPSSRAI** | Completed (09) | **NEW** |
+| 10 | ZTLR_PSSR | ZG1_APP | Approved (07) | **NEW** |
+| 11 | ZTLR_PSSR | ZPG_APP | Approved (07) | **NEW** |
+| 12 | ZTLR_PSSR | **ZPSSRAI** | Completed (09) | **NEW** |
+| 13 | ZBLD_PSSR | ZG1_APP | Approved (07) | **NEW** |
+| 14 | ZBLD_PSSR | ZPG_APP | Approved (07) | **NEW** |
+| 15 | ZBLD_PSSR | **ZPSSRAI** | Completed (09) | **NEW** |
+| 16 | ZPRESTUP | ZPSSR | Completed (09) | exists |
+| 17 | ZPRESTUP | ZALT_PSSR | Completed (09) | **NEW** |
+| 18 | ZPRESTUP | ZPCS_PSSR | Completed (09) | **NEW** |
+| 19 | ZPRESTUP | ZTLR_PSSR | Completed (09) | **NEW** |
+| 20 | ZPRESTUP | ZBLD_PSSR | Completed (09) | **NEW** |
 
-> Note: this table is read by **both** gates, the Edit gate (Step 7) and the Notify gate (Step 8), the same as your existing row ZPSSR → ZG1_APP 07. So while any Z34 is open, PSSR can be neither edited nor notified (except by admins). If a MOC has no Z34 at all, PSSR is not blocked.
+- Rows 3, 6, 9, 12 and 15 are the Z34 rule: PSSR waits for **all** Pre-PSSR actions.
+- Rows 7, 8, 10, 11, 13 and 14 give the sub-type PSSRs the same approval gate that ZPSSR and ZALT_PSSR already have. This mirrors ZIRA_PCS/TLR/BLD, which already copy the ZIRA rule. ZG1_APP exists only when ZPREACT = YES; otherwise that row is skipped automatically.
+- Rows 17–20 give the Pre-Startup group the same rule (it waits for PSSR Completed) for every PSSR variant, not only ZPSSR.
+
+Steps: **SM30** → ZMOC_ACT_CONFIG → Maintain → New Entries → enter the NEW rows → Save → customizing TR.
+
+> This table is read by **both** gates: Edit (Step 7) and Notify (Step 8). So while any Z34 is open, PSSR can be neither edited nor notified, except by admins. A MOC with no Z34 is not affected. No code change is needed per template: the gates are fully table-driven. The code changes in Steps 7 and 8 make them check **every** activity of the required template (needed because a MOC can have many Z34) and accept Cancelled where Completed is required.
 
 ---
 
