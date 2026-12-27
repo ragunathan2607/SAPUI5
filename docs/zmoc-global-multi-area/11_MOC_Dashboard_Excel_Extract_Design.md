@@ -16,15 +16,13 @@ Template: `11_MOC_Dashboard_Excel_Extract_Template.xlsx` (same folder). It conta
 | Emergency MOCs not registered as Permanent | Type = Emergency **and** Category ≠ Permanent | MOC_Type, MOC_Category |
 | MOCs by Status | 02 Submitted, 11 Awaiting Approval, 03/04/05/D2 In Process, 08 Closed | Status_Code, MOC_Status |
 | MOCs by Type | count by type | MOC_Type |
-| MOCs by Area | each affected area counted (Multiple-Area MOC in every area) | sheet MOC_AREA |
+| MOCs by Area | count per area; a Multiple-Area MOC is counted in each of its areas | Area (names, ", "-separated for Multiple) |
 | Recent MOCs | newest first | the 11 table columns + Created_On |
-| Filters | Area, Unit, Type, Category, Status, Owner, dates | MOC + MOC_AREA |
+| Filters | Area, Unit, Type, Category, Status, Owner, dates | MOC sheet |
 
 On your screenshot, **Overdue within 15 days ("--")** and **Temporary MOCs Extension (0)** are empty. This is because the current file has no extract date and no extension column.
 
-## 2. The template: 2 data sheets
-
-### Sheet `MOC` (table `tbl_MOC`): one row per MOC
+## 2. The template: one sheet `MOC` (table `tbl_MOC`), one row per MOC
 
 | # | Column | Type | Note |
 |---|---|---|---|
@@ -33,26 +31,17 @@ On your screenshot, **Overdue within 15 days ("--")** and **Temporary MOCs Exten
 | 3 | MOC_Type | Text | MOC / Alternate / Emergency |
 | 4 | MOC_Title | Text | |
 | 5 | MOC_Category | Text | Permanent / Temporary |
-| 6 | MOC_Scope | Text | Single / Multiple / Global |
-| 7 | Area | Text | code, e.g. A1 |
-| 8 | Unit | Text | code, e.g. U2 |
-| 9 | MOC_Owner | Text | owner name, all statuses |
-| 10 | Status_Code | Text | 02, 03, 04, 05, 11, D2, 08, 06, D3 |
-| 11 | MOC_Status | Text | status text |
-| 12 | Startup_Approval_Date | Date | **blank** until Area Manager Startup Approval is approved |
-| 13 | Closure_Date | Date | current closure date (after extensions) |
-| 14 | Original_Closure_Date | Date | blank if never extended |
-| 15 | Extension_Count | Number | 0 if none |
-| 16 | MOC_Workflow_Status | Text | e.g. Area Manager Review - In Process |
-| 17 | Created_On | Date | for "Recent MOCs" sorting |
-
-### Sheet `MOC_AREA` (table `tbl_MOC_AREA`): one row per MOC per affected area
-
-| Column | Note |
-|---|---|
-| MOC_Number | link to MOC |
-| Area | Single = 1 row, Multiple = 1 row per selected area, Global = 1 row "GLOBAL" |
-| Area_Name | label on the chart (Area 1 …) |
+| 6 | Area | Text | **area name**, e.g. `Area 1`. Multiple-Area MOC: `Area 1, Area 3`. Global MOC: `Global` |
+| 7 | Unit | Text | **unit name**, e.g. `Unit 2` (Multiple: names separated by `, `) |
+| 8 | MOC_Owner | Text | owner name, all statuses |
+| 9 | Status_Code | Text | 02, 03, 04, 05, 11, D2, 08, 06, D3 |
+| 10 | MOC_Status | Text | status text |
+| 11 | Startup_Approval_Date | Date | **blank** until Area Manager Startup Approval is approved |
+| 12 | Closure_Date | Date | current closure date (after extensions) |
+| 13 | Original_Closure_Date | Date | blank if never extended |
+| 14 | Extension_Count | Number | 0 if none |
+| 15 | MOC_Workflow_Status | Text | e.g. Area Manager Review - In Process |
+| 16 | Created_On | Date | for "Recent MOCs" sorting |
 
 The other sheets are for help only: README (rules), DASHBOARD_MAP (tile → columns) and COLUMNS (SAP source of each column).
 
@@ -62,10 +51,10 @@ The other sheets are for help only: README (rules), DASHBOARD_MAP (tile → colu
 |---|---|---|
 | Status (Completed / In Progress / Overdue) | **remove** | Overdue changes every day; Power BI computes it |
 | Due Date | **remove** (unless business defines it) | agreed overdue rule uses Closure Date |
-| Areaa / Unitt | **move** to MOC_AREA (Area_Name) | per-area counting |
+| Area / Unit codes (A1, U2) + Areaa / Unitt | keep **only the names** in Area / Unit | one column each, shown directly |
 | Dates as numbers (46154 …) | **real dates** dd.mm.yyyy | Power BI must read them as dates |
 | Startup Approval Date for Submitted MOCs | **blank** until approved | otherwise shows an approval that didn't happen |
-| – | **add** Extract_Date, Status_Code, MOC_Scope, Original_Closure_Date, Extension_Count, Created_On | needed for the empty tiles and sorting |
+| – | **add** Extract_Date, Status_Code, Original_Closure_Date, Extension_Count, Created_On | needed for the empty tiles and sorting |
 
 ## 4. Rules for the daily upload
 
@@ -85,22 +74,21 @@ Temporary MOCs = CALCULATE ( [Open MOCs], tbl_MOC[MOC_Category] = "Temporary" )
 Temp Extension = CALCULATE ( [Temporary MOCs], tbl_MOC[Extension_Count] >= 1 )
 Emergency MOCs = CALCULATE ( COUNTROWS ( tbl_MOC ), tbl_MOC[MOC_Type] = "Emergency" )
 Emergency not Permanent = CALCULATE ( [Emergency MOCs], tbl_MOC[MOC_Category] <> "Permanent" )
-MOCs by Area   = DISTINCTCOUNT ( tbl_MOC_AREA[MOC_Number] )   -- axis: tbl_MOC_AREA[Area_Name]
 Status Bucket (column) =
   SWITCH ( tbl_MOC[Status_Code],
     "02", "Submitted", "11", "Awaiting Approval", "08", "Closed",
     "06", "Not Applicable", "D3", "Rejected", "In Process" )
 ```
 
-Relationship: `tbl_MOC_AREA[MOC_Number]` many → 1 `tbl_MOC[MOC_Number]`, with **both directions** filtering, so the Area filter also filters the tiles.
+**MOCs by Area (no second sheet needed).** In Power Query, right-click `tbl_MOC` → **Reference** → name it `MOC_Area` → keep columns MOC_Number and Area → select Area → **Split Column → By Delimiter** `, ` → Advanced: **Split into Rows** → Trim. Relate `MOC_Area[MOC_Number]` many → 1 `tbl_MOC[MOC_Number]`, cross-filter **Both**. Chart: axis `MOC_Area[Area]`, value `DISTINCTCOUNT ( MOC_Area[MOC_Number] )`. Use `MOC_Area[Area]` as the Area slicer, so a Multiple-Area MOC is found under each of its areas.
 
 ## 6. Where each column comes from in SAP
 
 | Column | SAP source |
 |---|---|
 | MOC_Number, Title, Type, Category, Status | standard MOC header (`/IAM/D_I_ROOT`; worklist `C_ChgMgmtReqWorklist`) |
-| Area, Unit, MOC_Scope, Workflow status | ZMOC custom fields on the MOC header |
-| MOC_AREA rows | header area (Single), `ZMOC_D_ISS_AREA` (Multiple), "GLOBAL" (Global) |
+| Area, Unit (names), Workflow status | ZMOC custom fields on the MOC header (`z_area_name`, `z_unit_name`, `z_moc_asta_des`) |
+| Area for Multiple-Area MOC | names from `ZMOC_D_ISS_AREA`, joined with ", " |
 | MOC_Owner | MOC party with role `ZMOC_OWN` |
 | Startup_Approval_Date | `ZMOC_ACT_CMT_LOG`: date activity `ZAM_SU_APP` reached status 07 |
 | Closure_Date | MOC closure date (`DATE_LOCAL_RV`) |
