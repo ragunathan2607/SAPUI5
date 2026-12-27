@@ -1,96 +1,114 @@
-# MOC Dashboard – Daily Excel Extract (instead of the OData connector)
+# MOC Dashboard – Daily Excel Extract (MOC only)
 
-Input checked: `IRM_data.xlsx` (sheets MOC 30 rows, RA 50 rows, RC 75 rows – sample data).
-Target layout: `11_MOC_Dashboard_Excel_Extract_Template.xlsx` (same folder). It already contains your sample rows converted into the new layout, so the Power BI report can be built on it today.
+Scope: the **MOC Dashboard** page only (RA and RC belong to another dashboard).
+Template: `11_MOC_Dashboard_Excel_Extract_Template.xlsx` (same folder). It contains your sample MOC rows converted into the new layout.
 
-## 1. Short answer
+## 1. What the dashboard shows → data needed
 
-**Partly.** The MOC sheet covers most of the MOC page (counts by status, type, area, temporary, emergency, recent MOCs list). It is **not sufficient as it is** for three reasons:
+| Dashboard element | Rule | Columns needed |
+|---|---|---|
+| Open MOCs | Status not Closed / Not Applicable / Rejected (08, 06, D3) | Status_Code |
+| Overdue MOCs | Open **and** Closure Date < extract date | Status_Code, Closure_Date, Extract_Date |
+| Overdue within 15 days | Open **and** Closure Date between extract date and +15 days | Status_Code, Closure_Date, Extract_Date |
+| Temporary MOCs | Open **and** Category = Temporary | MOC_Category |
+| Temporary MOCs Extension | Temporary **and** closure date extended at least once | Extension_Count (+ Original_Closure_Date) |
+| Emergency MOCs | Type = Emergency | MOC_Type |
+| Emergency MOCs not registered as Permanent | Type = Emergency **and** Category ≠ Permanent | MOC_Type, MOC_Category |
+| MOCs by Status | 02 Submitted, 11 Awaiting Approval, 03/04/05/D2 In Process, 08 Closed | Status_Code, MOC_Status |
+| MOCs by Type | count by type | MOC_Type |
+| MOCs by Area | each affected area counted (Multiple-Area MOC in every area) | sheet MOC_AREA |
+| Recent MOCs | newest first | the 11 table columns + Created_On |
+| Filters | Area, Unit, Type, Category, Status, Owner, dates | MOC + MOC_AREA |
 
-1. Some columns would give **wrong numbers** after a few days (stored "Status/Overdue" column, mixed formats).
-2. **RA and RC cannot be linked** to the MOCs (no common key / codes).
-3. Data for three agreed KPIs is **missing**: Temporary MOC Extension, count per affected area (Multiple/Global), and activities / action items.
+On your screenshot, **Overdue within 15 days ("--")** and **Temporary MOCs Extension (0)** are empty. This is because the current file has no extract date and no extension column.
 
-## 2. What is wrong in the current file
+## 2. The template: 2 data sheets
 
-| # | Sheet | Finding | Effect on dashboard | Fix in extract |
-|---|---|---|---|---|
-| 1 | MOC | Column **Status** (Completed / In Progress / In Process / Overdue) is a fixed value | "Overdue" is true only on the day of the extract; also "In Process" and "In Progress" both exist | Remove. Power BI computes Overdue / Due in 15 days from Closure Date every refresh |
-| 2 | MOC | Dates (Startup Approval, Closure, Due) stored as numbers (46154…), format *General* | Power BI reads them as numbers, not dates | Real Excel dates (`dd.mm.yyyy`) |
-| 3 | MOC | Both **Due Date** and **Closure Date** | Agreed rule (decision 1): overdue = open and **Closure Date** < today. Due Date has no defined meaning | Keep Closure Date (+ Original Closure Date); drop Due Date unless business defines it |
-| 4 | MOC | Startup Approval Date filled for Submitted / Awaiting Approval MOCs | Shows a startup approval that never happened | Blank until the Area Manager Startup Approval (ZAM_SU_APP) is approved |
-| 5 | MOC | Only status **text** | Text can change; bucket mapping (decision 3) is by code | Add Status_Code (02, 03, 05, 11, 08 …) next to the text |
-| 6 | MOC | One Area/Unit per row, duplicated as "Areaa/Unitt" | Multiple-Area and Global MOCs can't be counted per area (decision 5) | Area_ID + Area_Name, MOC_Scope, plus sheet **MOC_AREA** (one row per affected area) |
-| 7 | All | Area/Unit codes differ: MOC `A1`/`Area 1`, RA/RC `Area1`/`Unit1` | One Area slicer can't filter MOC, RA and RC pages together | Same Area_ID / Unit_ID codes in every sheet |
-| 8 | RA | **0 of 50** "Linked MOC Number" values exist in the MOC sheet | RA ↔ MOC relation is empty | Extract MOCs and RAs from the same system at the same time; link must match |
-| 9 | RA | Two type columns (**RA Type** and **Type**) disagree in 41 of 50 rows; "Due Date Text" duplicates Due Date | Users see different types depending on the column used | One column RA_Method; drop the duplicates |
-| 10 | RA | Closure Date contains "-" in 36 rows | Power BI turns the whole column into text | Blank cell |
-| 11 | RC | No link to RA or MOC; "Overdue" stored as a status | Can't drill from MOC/RA to its actions; overdue goes stale | Add Linked_RA_ID, Linked_MOC_Number; status Open / Pending Approval / Completed, overdue computed |
-| 12 | MOC | No Created date, Owner only as a name, no extension info, no activities | "Recent MOCs" sorting, Temporary Extension KPI, action-item views not possible | New columns + ACTIVITY sheet (section 3) |
+### Sheet `MOC` (table `tbl_MOC`): one row per MOC
 
-## 3. Target extract (one workbook, 5 sheets, each an Excel table)
-
-Full column list with SAP source and rule: sheet **COLUMNS** of the template.
-
-| Sheet / table | One row per | Key columns | Used for |
+| # | Column | Type | Note |
 |---|---|---|---|
-| `MOC` (tbl_MOC) | MOC | MOC_Number | All MOC KPIs, Recent MOCs list, filters |
-| `MOC_AREA` (tbl_MOC_AREA) | MOC × affected area | MOC_Number, Area_ID | *MOCs by Area* counting each area (Single = 1 row, Multiple = 1 per area, Global = "GLOBAL") |
-| `ACTIVITY` (tbl_ACTIVITY) | activity / action item | Activity_ID, MOC_Number | Pre/Post-Startup and Pre-PSSR (Z34) action items, approvals, status (decision 6) |
-| `RA` (tbl_RA) | risk assessment | RA_ID, Linked_MOC_Number | RA page |
-| `RC` (tbl_RC) | recommendation / control | RC_ID, Linked_RA_ID, Linked_MOC_Number | RC page |
+| 1 | Extract_Date | Date | day the data was taken; same on all rows; Power BI uses it as "today" |
+| 2 | MOC_Number | Text | key |
+| 3 | MOC_Type | Text | MOC / Alternate / Emergency |
+| 4 | MOC_Title | Text | |
+| 5 | MOC_Category | Text | Permanent / Temporary |
+| 6 | MOC_Scope | Text | Single / Multiple / Global |
+| 7 | Area | Text | code, e.g. A1 |
+| 8 | Unit | Text | code, e.g. U2 |
+| 9 | MOC_Owner | Text | owner name, all statuses |
+| 10 | Status_Code | Text | 02, 03, 04, 05, 11, D2, 08, 06, D3 |
+| 11 | MOC_Status | Text | status text |
+| 12 | Startup_Approval_Date | Date | **blank** until Area Manager Startup Approval is approved |
+| 13 | Closure_Date | Date | current closure date (after extensions) |
+| 14 | Original_Closure_Date | Date | blank if never extended |
+| 15 | Extension_Count | Number | 0 if none |
+| 16 | MOC_Workflow_Status | Text | e.g. Area Manager Review - In Process |
+| 17 | Created_On | Date | for "Recent MOCs" sorting |
 
-New MOC columns compared with today's file: Extract_Date, MOC_Type_Code, MOC_Sub_Type, MOC_Scope, Status_Code, Created_On, Est_Startup_Date, Original_Closure_Date, Extension_Count, Closed_On.
+### Sheet `MOC_AREA` (table `tbl_MOC_AREA`): one row per MOC per affected area
 
-Rules for every sheet:
-- Same file name every day, overwritten in the same **SharePoint / OneDrive** folder. Power BI then refreshes on a schedule **without a gateway**.
-- Do not rename sheets, tables or columns (Power BI depends on them).
-- Real dates; empty = blank cell.
-- No calculated status columns in Excel.
-
-## 4. Power BI model on the Excel file
-
-| Table | Relationship |
+| Column | Note |
 |---|---|
-| tbl_MOC | fact (key MOC_Number) |
-| tbl_MOC_AREA | many → 1 tbl_MOC on MOC_Number |
-| tbl_ACTIVITY | many → 1 tbl_MOC on MOC_Number |
-| tbl_RA | many → 1 tbl_MOC on Linked_MOC_Number |
-| tbl_RC | many → 1 tbl_RA on Linked_RA_ID |
-| Dim_Area (Area_ID, Area_Name) | 1 → many to MOC_AREA, RA, RC |
+| MOC_Number | link to MOC |
+| Area | Single = 1 row, Multiple = 1 row per selected area, Global = 1 row "GLOBAL" |
+| Area_Name | label on the chart (Area 1 …) |
 
-Measures (same logic as guide 06 §7.2, column names adapted):
+The other sheets are for help only: README (rules), DASHBOARD_MAP (tile → columns) and COLUMNS (SAP source of each column).
+
+## 3. Changes compared with the current MOC sheet
+
+| Current column | Action | Why |
+|---|---|---|
+| Status (Completed / In Progress / Overdue) | **remove** | Overdue changes every day; Power BI computes it |
+| Due Date | **remove** (unless business defines it) | agreed overdue rule uses Closure Date |
+| Areaa / Unitt | **move** to MOC_AREA (Area_Name) | per-area counting |
+| Dates as numbers (46154 …) | **real dates** dd.mm.yyyy | Power BI must read them as dates |
+| Startup Approval Date for Submitted MOCs | **blank** until approved | otherwise shows an approval that didn't happen |
+| – | **add** Extract_Date, Status_Code, MOC_Scope, Original_Closure_Date, Extension_Count, Created_On | needed for the empty tiles and sorting |
+
+## 4. Rules for the daily upload
+
+1. Same file name every day, overwritten in the same SharePoint/OneDrive folder. Power BI then refreshes on a schedule without a gateway.
+2. Don't rename sheets, tables or column headers.
+3. Real Excel dates; empty = blank cell (never "-").
+4. No calculated columns in Excel.
+
+## 5. Power BI measures
 
 ```DAX
-AsOf            = MAX ( tbl_MOC[Extract_Date] )
-Open MOCs       = CALCULATE ( COUNTROWS ( tbl_MOC ),
-                     NOT tbl_MOC[Status_Code] IN { "08", "06", "D3" } )
-Overdue MOCs    = CALCULATE ( [Open MOCs], tbl_MOC[Closure_Date] < [AsOf] )
-Due in 15 days  = CALCULATE ( [Open MOCs],
-                     tbl_MOC[Closure_Date] >= [AsOf],
-                     tbl_MOC[Closure_Date] <= [AsOf] + 15 )
-Temporary MOCs  = CALCULATE ( [Open MOCs], tbl_MOC[MOC_Category] = "Temporary" )
-Temp. Extended  = CALCULATE ( [Temporary MOCs], tbl_MOC[Extension_Count] >= 1 )
-Emergency MOCs  = CALCULATE ( COUNTROWS ( tbl_MOC ), tbl_MOC[MOC_Type_Code] = "ZC3" )
+AsOf           = MAX ( tbl_MOC[Extract_Date] )
+Open MOCs      = CALCULATE ( COUNTROWS ( tbl_MOC ), NOT tbl_MOC[Status_Code] IN { "08", "06", "D3" } )
+Overdue MOCs   = CALCULATE ( [Open MOCs], tbl_MOC[Closure_Date] < [AsOf] )
+Overdue 15d    = CALCULATE ( [Open MOCs], tbl_MOC[Closure_Date] >= [AsOf], tbl_MOC[Closure_Date] <= [AsOf] + 15 )
+Temporary MOCs = CALCULATE ( [Open MOCs], tbl_MOC[MOC_Category] = "Temporary" )
+Temp Extension = CALCULATE ( [Temporary MOCs], tbl_MOC[Extension_Count] >= 1 )
+Emergency MOCs = CALCULATE ( COUNTROWS ( tbl_MOC ), tbl_MOC[MOC_Type] = "Emergency" )
 Emergency not Permanent = CALCULATE ( [Emergency MOCs], tbl_MOC[MOC_Category] <> "Permanent" )
-MOCs by Area    = DISTINCTCOUNT ( tbl_MOC_AREA[MOC_Number] )      -- by Dim_Area[Area_Name]
+MOCs by Area   = DISTINCTCOUNT ( tbl_MOC_AREA[MOC_Number] )   -- axis: tbl_MOC_AREA[Area_Name]
+Status Bucket (column) =
+  SWITCH ( tbl_MOC[Status_Code],
+    "02", "Submitted", "11", "Awaiting Approval", "08", "Closed",
+    "06", "Not Applicable", "D3", "Rejected", "In Process" )
 ```
 
-Use **AsOf** (the extract date) instead of TODAY(), so the numbers match the data date when an upload is missed.
+Relationship: `tbl_MOC_AREA[MOC_Number]` many → 1 `tbl_MOC[MOC_Number]`, with **both directions** filtering, so the Area filter also filters the tiles.
 
-## 5. How to produce the file every day
+## 6. Where each column comes from in SAP
 
-| Option | Effort | Recommendation |
-|---|---|---|
-| A. Manual exports (Fiori "Manage Change Requests" → Export, SE16N for activities) and copy into the template | none in ABAP, ~30–45 min daily, error-prone; Owner, Startup Approval Date, MOC_AREA and Extension can't be exported directly | only as a stop-gap for a few days |
-| B. **ABAP report `ZMOC_DASHBOARD_EXTRACT`** that reads the same sources as the planned OData (worklist CDS, `ZMOC_I_ChgMgmtReqArea`, `/IAM/D_ACT_ROOT`, `ZMOC_ACT_CMT_LOG`) and writes the 5 tables into one XLSX (`CL_XLSX_DOCUMENT`/`XCO_CP_XLSX`); background job daily, file mailed to a mailbox/folder synced to SharePoint | ~2–3 days build + test | **recommended**: same logic as the OData plan, reusable when the connector is ready |
-| C. Same report with ALV output, user presses *Export → Spreadsheet* | ~1–2 days | if mailing/SharePoint drop is not allowed |
+| Column | SAP source |
+|---|---|
+| MOC_Number, Title, Type, Category, Status | standard MOC header (`/IAM/D_I_ROOT`; worklist `C_ChgMgmtReqWorklist`) |
+| Area, Unit, MOC_Scope, Workflow status | ZMOC custom fields on the MOC header |
+| MOC_AREA rows | header area (Single), `ZMOC_D_ISS_AREA` (Multiple), "GLOBAL" (Global) |
+| MOC_Owner | MOC party with role `ZMOC_OWN` |
+| Startup_Approval_Date | `ZMOC_ACT_CMT_LOG`: date activity `ZAM_SU_APP` reached status 07 |
+| Closure_Date | MOC closure date (`DATE_LOCAL_RV`) |
+| Extension_Count, Original_Closure_Date | extension activities with Proposed Date (`ZPROPDAT`); template to confirm |
+| Created_On | MOC creation date |
 
-The batch user of option B needs the same MOC display authorizations as the Power BI service user (guide 07), otherwise rows are missing.
+## 7. Open points
 
-## 6. Open points to agree
-
-1. Meaning of **Due Date** in the current MOC sheet – keep or drop?
-2. Which template is the **extension** activity (for Extension_Count / Original_Closure_Date)?
-3. Are **RA and RC** pages part of this dashboard? If yes, from which system/report are they extracted (they must use the same MOC numbers and area codes)?
-4. Who receives / uploads the file, and to which SharePoint folder?
+1. Which activity template is the **closure-date extension**? This is needed for Extension_Count.
+2. Who produces the file daily: a manual export, or a small ABAP extract report run as a background job? The report is recommended, about 2 days to build.
+3. Which SharePoint folder will the file go to?
