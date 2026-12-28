@@ -4,7 +4,7 @@
 
 On the MOC screen → Activities → **Add**, the popup *Search for an Activity from Template* opens with empty filters. The user has to pick **Type = Temporary MOC Closure Date Extension** (Z21) every time.
 
-New: when the popup opens from the **MOC (issue) screen**, the Type filter is already set to **Temporary MOC Closure Date Extension**. The user clicks **Go**, selects `ZMOC_CL_EX` and clicks **OK**. The user can still clear the filter to add any other activity.
+New: when the popup opens from the **MOC (issue) screen**, the Type filter is already set to **Temporary MOC Closure Date Extension**. The list already shows `ZMOC_CL_EX`, so the user selects it and clicks **OK**, with no **Go** needed. The user can still clear the filter to add any other activity.
 
 The add from inside an activity is not changed, because the activity screen is a custom component and doesn't use this popup.
 
@@ -12,9 +12,9 @@ The add from inside an activity is not changed, because the activity screen is a
 |---|---|
 | Popup (search GUIBB) | configuration `/MOC/S_ACT_ADD_TEMPL` |
 | Feeder class | `/MOC/CL_UIFDR_ACT_ADD_TEMPL` |
-| Our change | new **post-exit** on method `IF_FPM_GUIBB_SEARCH~GET_DATA` (class enhancement `ZENH_MOC_ADD_ACT_DEF_TYPE`) |
+| Our change | new **pre-exit + post-exit** on method `IF_FPM_GUIBB_SEARCH~GET_DATA` (class enhancement `ZENH_MOC_ADD_ACT_DEF_TYPE`) |
 
-How it works: when the popup opens, FPM calls `GET_DATA` with event `FPM_OPEN_DIALOG`. After the standard code has run, our post-exit puts *Z21* into the Type filter, unless the user has entered a different type. The user clicks **Go** once, and the standard search runs with this filter.
+How it works: when the popup opens, FPM calls `GET_DATA` with event `FPM_OPEN_DIALOG`. After the standard code has run, our post-exit puts *Z21* into the Type filter, unless the user has entered a different type. A **pre-exit** on the same method fills the result list before the standard code hands it to the popup (see the end of Step 1).
 
 > No-code alternative (per user only): in the popup, set Type, then use **Standard \* → Save As**, give it a name and tick **Set as Default**. This works only for the user who saves it. The code below works for everybody.
 
@@ -73,7 +73,78 @@ How it works: when the popup opens, FPM calls `GET_DATA` with event `FPM_OPEN_DI
     ev_search_criteria_changed = abap_true.
 ```
 
-Automatic search (no **Go**) was tried, but it doesn't work in DVJ: the popup takes the filter value at open time, but neither a list filled by the post-exit nor a raised **Go** event shows a result. So the user clicks **Go** once; the list then shows only `ZMOC_CL_EX`.
+**Automatic search (no Go) – pre-exit on the same method.** A test in DVJ showed that after one manual **Go**, every later **Add** shows the list at once. The feeder keeps the last result in its attribute `MT_RESULT`, and the standard `GET_DATA` hands `MT_RESULT` to the popup when it opens. So we fill `MT_RESULT` **before** the standard code runs, in a **pre-exit** of the same method.
+
+1. Same class enhancement `ZENH_MOC_ADD_ACT_DEF_TYPE` → tab **Methods** → cursor on `IF_FPM_GUIBB_SEARCH~GET_DATA` → **Edit → Enhancement Operations → Insert Pre-Method**.
+2. Click the button in the *Pre-Exit* column → editor `IPR_ZENH_MOC_ADD_ACT_DEF_TYPE~GET_DATA`.
+3. Paste:
+
+```abap
+*"----------------------------------------------------------------------*
+*& Description : Add Activity popup on the MOC: run the Z21 search
+*&               before the standard GET_DATA, which then hands
+*&               MT_RESULT to the popup (= list shown without "Go")
+*"----------------------------------------------------------------------*
+    CONSTANTS:
+      lc_attr_type TYPE string       VALUE 'ACTTYPE',
+      lc_ext_type  TYPE /moc/acttype VALUE 'Z21',
+      lc_max_hits  TYPE i            VALUE 100.
+
+    DATA: lt_act_r  TYPE rsdsselopt_t,
+          lt_empty  TYPE rsdsselopt_t,
+          lt_found  TYPE /iam/if_config_access_act=>tt_result_fields,
+          ls_found  TYPE /iam/if_config_access_act=>ts_result_fields,
+          ls_result TYPE /moc/s_ui_activity_template,
+          lt_result TYPE /moc/t_ui_activity_template.
+
+    CHECK io_event->mv_event_id = 'FPM_OPEN_DIALOG'.
+
+*   User entered another type -> leave the list as it is
+    READ TABLE ct_fpm_search_criteria INTO DATA(ls_crit)
+         WITH KEY search_attribute = lc_attr_type.
+    IF sy-subrc = 0 AND ls_crit-low IS NOT INITIAL
+                    AND ls_crit-low <> lc_ext_type.
+      RETURN.
+    ENDIF.
+
+*   Same standard search as "Go" (same create-authorization check)
+    APPEND VALUE #( sign = 'I' option = 'EQ' low = lc_ext_type ) TO lt_act_r.
+    TRY.
+        /iam/cl_act_template_search=>search_activity_templates(
+          EXPORTING
+            iv_application         = /iam/if_appl_c=>sc_application-moc
+            iv_max_num_results     = lc_max_hits
+            it_act_templ_selection = lt_empty
+            it_templdesc_selection = lt_empty
+            it_act_type_selection  = lt_act_r
+            it_code_selection      = lt_empty
+            it_codegroup_selection = lt_empty
+            iv_auth_actvt          = /iam/if_activity_authority=>sc_activity_actvt-create
+            iv_issue_type          = core_object->get_cr_type( )
+          IMPORTING
+            et_act_template_result = lt_found ).
+      CATCH /iam/cx_iam_config.
+        RETURN.                         " user can still press Go
+    ENDTRY.
+
+    LOOP AT lt_found INTO ls_found.
+      CLEAR ls_result.
+      ls_result-activity_template = ls_found-act_template.
+      ls_result-description       = ls_found-act_template_desc.
+      ls_result-acttype           = ls_found-acttype.
+      ls_result-acttype_desc      = ls_found-acttype_desc.
+      APPEND ls_result TO lt_result.
+    ENDLOOP.
+
+*   Standard GET_DATA continues with: et_result_list = mt_result
+    core_object->mt_result = lt_result.
+```
+
+4. **Activate** the enhancement implementation.
+
+Now the method has both exits: the **pre-exit** fills the list (`MT_RESULT`), and the **post-exit** sets the Type filter. Because the search runs on every open, the list is fresh each time, even for another MOC type in the same session.
+
+> Debug check: put an external breakpoint on the last line of the pre-exit. When you click **Add** in a new browser session, `LT_RESULT` should hold the `ZMOC_CL_EX` row. If it holds the row but the list is still empty on the first Add, tell me.
 
 8. **Save** and **Activate** (activate the enhancement implementation itself as well).
 
@@ -84,7 +155,7 @@ Automatic search (no **Go**) was tried, but it doesn't work in DVJ: the popup ta
 | # | Test | Expected |
 |---|---|---|
 | 1 | Temporary MOC → Activities → **Add** | Popup opens with Type = *Temporary MOC Closure Date Extension* |
-| 2 | Click **Go** | Only `ZMOC_CL_EX` in the list → select → **OK** → activity added |
+| 2 | **First Add in a new browser session**, no Go | List already shows `ZMOC_CL_EX` → select → **OK** → activity added |
 | 3 | Popup again → remove the Type filter → **Go** | All templates shown, any can be added |
 | 4 | Permanent MOC → **Add** → `ZMOC_CL_EX` → OK | Error *"Extension activity cannot be added as the MOC category is Permanent"* (guide 15) |
 | 5 | User with an own default variant that has a Type filter | Own variant is kept, no change |
