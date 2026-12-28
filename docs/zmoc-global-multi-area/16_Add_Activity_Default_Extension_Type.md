@@ -144,7 +144,7 @@ How it works: when the popup opens, FPM calls `GET_DATA` with event `FPM_OPEN_DI
 
 Now the method has both exits: the **pre-exit** fills the list (`MT_RESULT`), and the **post-exit** sets the Type filter. Because the search runs on every open, the list is fresh each time, even for another MOC type in the same session.
 
-> Debug check: put an external breakpoint on the last line of the pre-exit. When you click **Add** in a new browser session, `LT_RESULT` should hold the `ZMOC_CL_EX` row. If it holds the row but the list is still empty on the first Add, tell me.
+> **Known limit (DVJ test):** the pre-exit fills the list correctly (`MT_RESULT` holds `ZMOC_CL_EX`). On the **first** Add of a browser session, though, the FPM search component sees the same result as "previous" and doesn't refresh its table (`LV_UPDATE_RESULT` stays blank). So the very first Add of a session still needs one **Go**; every later Add shows the fresh list without Go.
 
 8. **Save** and **Activate** (activate the enhancement implementation itself as well).
 
@@ -155,7 +155,8 @@ Now the method has both exits: the **pre-exit** fills the list (`MT_RESULT`), an
 | # | Test | Expected |
 |---|---|---|
 | 1 | Temporary MOC → Activities → **Add** | Popup opens with Type = *Temporary MOC Closure Date Extension* |
-| 2 | **First Add in a new browser session**, no Go | List already shows `ZMOC_CL_EX` → select → **OK** → activity added |
+| 2 | First Add in a new browser session | Click **Go** once → `ZMOC_CL_EX` → **OK** |
+| 2a | Next Add (same or another MOC) | List already shows `ZMOC_CL_EX`, no Go → **OK** |
 | 3 | Popup again → remove the Type filter → **Go** | All templates shown, any can be added |
 | 4 | Permanent MOC → **Add** → `ZMOC_CL_EX` → OK | Error *"Extension activity cannot be added as the MOC category is Permanent"* (guide 15) |
 | 5 | User with an own default variant that has a Type filter | Own variant is kept, no change |
