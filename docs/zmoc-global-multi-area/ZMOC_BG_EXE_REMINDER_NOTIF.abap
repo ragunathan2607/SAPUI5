@@ -23,6 +23,8 @@
 *&            | <date>     | <developer>  | Mail layout aligned with the
 *&            |            |              | other MOC mails (subject,
 *&            |            |              | aligned detail table, footer)
+*&            |            |              | Subject with MOC type, no
+*&            |            |              | Activity ID / Regards in body
 *&------------------------------------------------------------------------*
 *&
 *& Logic
@@ -58,6 +60,7 @@ TYPES: BEGIN OF gty_act,
 TYPES: BEGIN OF gty_moc,
          issue_key   TYPE /bobf/conf_key,
          issue_id    TYPE /iam/d_i_root-issue_id,
+         type_text   TYPE /iam/c_issuetypt-description,
          area_name   TYPE /iam/d_i_root-z_area_name,
          unit_name   TYPE /iam/d_i_root-z_unit_name,
          owner_name  TYPE but000-name1_text,
@@ -300,10 +303,22 @@ FORM f_get_moc USING    i_issue_key TYPE /bobf/conf_key
 
   cs_moc-issue_key = i_issue_key.
 
-  SELECT SINGLE issue_id, z_area_name, z_unit_name
+  SELECT SINGLE issue_id, issue_type, z_area_name, z_unit_name
     FROM /iam/d_i_root
     WHERE db_key = @i_issue_key
-    INTO ( @cs_moc-issue_id, @cs_moc-area_name, @cs_moc-unit_name ).
+    INTO ( @cs_moc-issue_id, @DATA(lwv_issue_type),
+           @cs_moc-area_name, @cs_moc-unit_name ).
+
+* MOC type text (MOC / Alternate MOC / Emergency MOC ...) for the subject
+  SELECT SINGLE description
+    FROM /iam/c_issuetypt
+    WHERE application = 'MOC'
+      AND issue_type  = @lwv_issue_type
+      AND langu       = @sy-langu
+    INTO @cs_moc-type_text.
+  IF sy-subrc <> 0.
+    cs_moc-type_text = lwv_issue_type.
+  ENDIF.
 
 * MOC owner = issue party with role ZMOC_OWN (same FM as SEND_NOTIFICATION)
   CALL FUNCTION 'ZMOC_GET_PARTY'
@@ -412,7 +427,7 @@ ENDFORM.
 *       Send the reminder mail. On failure the log row is rolled back.
 *       Layout same as the other MOC mails:
 *       Dear <name> / intro / aligned MOC details / link /
-*       Regards, System Generated Message / do-not-reply note
+*       do-not-reply note
 *----------------------------------------------------------------------*
 FORM f_send_mail USING    i_moc         TYPE gty_moc
                           i_act_id      TYPE /iam/d_act_root-activity_id
@@ -421,17 +436,10 @@ FORM f_send_mail USING    i_moc         TYPE gty_moc
                           i_level       TYPE zmoc_remind_log-rem_level
                  CHANGING c_ok          TYPE abap_bool.
 
-  DATA: lwv_id_ext  TYPE /iam/d_act_root-activity_id,
-        lwv_subject TYPE string,
+  DATA: lwv_subject TYPE string,
         lwv_rows    TYPE string.
 
   c_ok = abap_false.
-
-  CALL FUNCTION 'CONVERSION_EXIT_ALPHA_OUTPUT'
-    EXPORTING
-      input  = i_act_id
-    IMPORTING
-      output = lwv_id_ext.
 
 * Activity link - same utility as SEND_NOTIFICATION
   DATA(lwv_link) = zehs_cl_utility=>zget_act_link( im_act_no = i_act_id ).
@@ -446,15 +454,15 @@ FORM f_send_mail USING    i_moc         TYPE gty_moc
                         WHEN gc_lvl_36 THEN `36 hours`
                         ELSE                `48 hours` ).
 
-* Subject - same pattern as the other MOC mails: <Type> | <Text> | <MOC No>
-  lwv_subject = |Reminder \| Execution Activity Pending for more than { lwv_pending } \| { condense( CONV string( i_moc-issue_id ) ) }|.
+* Subject: Reminder: | <MOC Type> | Execution Activity Pending | <MOC Number>
+  lwv_subject = |Reminder: \| { condense( CONV string( i_moc-type_text ) ) } \| | &&
+                |Execution Activity Pending \| { condense( CONV string( i_moc-issue_id ) ) }|.
 
 * MOC details - one aligned row per field
   PERFORM f_add_row USING `MOC Number`  i_moc-issue_id   CHANGING lwv_rows.
   PERFORM f_add_row USING `Area Name`   i_moc-area_name  CHANGING lwv_rows.
   PERFORM f_add_row USING `Unit Name`   i_moc-unit_name  CHANGING lwv_rows.
   PERFORM f_add_row USING `MOC Owner`   i_moc-owner_name CHANGING lwv_rows.
-  PERFORM f_add_row USING `Activity ID` lwv_id_ext       CHANGING lwv_rows.
   PERFORM f_add_row USING `Activity`    i_act_name       CHANGING lwv_rows.
   PERFORM f_add_row USING `Notified On` lwv_since        CHANGING lwv_rows.
   DATA(lwv_pend_txt) = |More than { lwv_pending }|.
@@ -479,7 +487,6 @@ FORM f_send_mail USING    i_moc         TYPE gty_moc
     |</table>| &&
     |<p style="margin-top:16px;">Please click <a href="{ lwv_link }"><strong>here</strong></a> | &&
     |to open the activity.</p>| &&
-    |<p>Regards,<br>System Generated Message</p>| &&
     |<p style="font-size:12px;color:#666666;">| &&
     |<strong>This is a system generated email. Please do not reply.</strong></p>| &&
     |</div>| &&
