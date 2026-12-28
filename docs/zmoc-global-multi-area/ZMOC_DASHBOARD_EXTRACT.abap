@@ -6,8 +6,8 @@
 *& Description         : Daily MOC data extract for the Power BI MOC         *
 *&                       Dashboard. One row per MOC, columns exactly as      *
 *&                       template 11_MOC_Dashboard_Excel_Extract_Template    *
-*&                       (sheet MOC). Output: ALV / PC file / server file,   *
-*&                       optional e-mail with the XLSX attached.             *
+*&                       (sheet MOC). Output: ALV / PC file, optional e-mail *
+*&                       with the XLSX attached. No text elements needed.    *
 *&---------------------------------------------------------------------------*
 *& Modification History                                                      *
 *&---------------------------------------------------------------------------*
@@ -35,21 +35,19 @@ DATA: gv_type  TYPE chgmgmtreqtype,
 *----------------------------------------------------------------------------*
 * Selection screen
 *----------------------------------------------------------------------------*
-SELECTION-SCREEN BEGIN OF BLOCK b1 WITH FRAME TITLE TEXT-b01.
+SELECTION-SCREEN BEGIN OF BLOCK b1 WITH FRAME TITLE t_b1.
   SELECT-OPTIONS: s_type  FOR gv_type,
                   s_stat  FOR gv_stat,
                   s_crdat FOR gv_crdat.
 SELECTION-SCREEN END OF BLOCK b1.
 
-SELECTION-SCREEN BEGIN OF BLOCK b2 WITH FRAME TITLE TEXT-b02.
+SELECTION-SCREEN BEGIN OF BLOCK b2 WITH FRAME TITLE t_b2.
   PARAMETERS: p_alv RADIOBUTTON GROUP out DEFAULT 'X',
-              p_pc  RADIOBUTTON GROUP out,
-              p_srv RADIOBUTTON GROUP out.
-  PARAMETERS: p_pcdir TYPE c LENGTH 200 LOWER CASE,
-              p_srdir TYPE c LENGTH 200 LOWER CASE.
+              p_pc  RADIOBUTTON GROUP out.
+  PARAMETERS  p_pcdir TYPE c LENGTH 200 LOWER CASE.
 SELECTION-SCREEN END OF BLOCK b2.
 
-SELECTION-SCREEN BEGIN OF BLOCK b3 WITH FRAME TITLE TEXT-b03.
+SELECTION-SCREEN BEGIN OF BLOCK b3 WITH FRAME TITLE t_b3.
   PARAMETERS p_mail AS CHECKBOX.
   SELECT-OPTIONS s_mail FOR gv_mail NO INTERVALS LOWER CASE.
 SELECTION-SCREEN END OF BLOCK b3.
@@ -119,8 +117,6 @@ CLASS lcl_extract DEFINITION FINAL.
     METHODS display_alv.
     METHODS download_pc
       IMPORTING iv_xlsx TYPE xstring.
-    METHODS save_server
-      IMPORTING iv_xlsx TYPE xstring.
     METHODS send_mail
       IMPORTING iv_xlsx TYPE xstring.
 ENDCLASS.
@@ -142,12 +138,9 @@ CLASS lcl_extract IMPLEMENTATION.
       lv_xlsx = to_xlsx( ).
     ENDIF.
 
-    CASE abap_true.
-      WHEN p_pc.
-        download_pc( lv_xlsx ).
-      WHEN p_srv.
-        save_server( lv_xlsx ).
-    ENDCASE.
+    IF p_pc = abap_true.
+      download_pc( lv_xlsx ).
+    ENDIF.
 
     IF p_mail = abap_true.
       send_mail( lv_xlsx ).
@@ -469,26 +462,6 @@ CLASS lcl_extract IMPLEMENTATION.
   ENDMETHOD.
 
 
-  METHOD save_server.
-    DATA(lv_dir) = condense( CONV string( p_srdir ) ).
-    IF lv_dir CP '*/'.
-      lv_dir = substring( val = lv_dir len = strlen( lv_dir ) - 1 ).
-    ENDIF.
-    DATA(lv_path) = |{ lv_dir }/{ gc_file }|.
-
-    TRY.
-        OPEN DATASET lv_path FOR OUTPUT IN BINARY MODE.
-        IF sy-subrc <> 0.
-          MESSAGE |Server file { lv_path } could not be opened| TYPE 'E'.
-        ENDIF.
-        TRANSFER iv_xlsx TO lv_path.
-        CLOSE DATASET lv_path.
-      CATCH cx_root INTO DATA(lx_file).
-        MESSAGE lx_file TYPE 'E'.
-    ENDTRY.
-  ENDMETHOD.
-
-
   METHOD send_mail.
     TRY.
         DATA(lo_send) = cl_bcs=>create_persistent( ).
@@ -530,6 +503,20 @@ ENDCLASS.
 *----------------------------------------------------------------------------*
 * Events
 *----------------------------------------------------------------------------*
+INITIALIZATION.
+* Screen texts set here - no text elements needed
+  t_b1 = 'Selection'.
+  t_b2 = 'Output'.
+  t_b3 = 'E-mail'.
+  %_s_type_%_app_%-text  = 'MOC Type'.
+  %_s_stat_%_app_%-text  = 'MOC Status'.
+  %_s_crdat_%_app_%-text = 'Created On'.
+  %_p_alv_%_app_%-text   = 'Show list (ALV)'.
+  %_p_pc_%_app_%-text    = 'Save to PC folder'.
+  %_p_pcdir_%_app_%-text = 'PC folder'.
+  %_p_mail_%_app_%-text  = 'Send by e-mail'.
+  %_s_mail_%_app_%-text  = 'E-mail address'.
+
 AT SELECTION-SCREEN ON VALUE-REQUEST FOR p_pcdir.
   DATA lv_folder TYPE string.
   cl_gui_frontend_services=>directory_browse(
@@ -544,9 +531,6 @@ AT SELECTION-SCREEN.
     IF p_pc = abap_true AND p_pcdir IS INITIAL.
       MESSAGE 'Enter the PC folder' TYPE 'E'.
     ENDIF.
-    IF p_srv = abap_true AND p_srdir IS INITIAL.
-      MESSAGE 'Enter the server folder (AL11)' TYPE 'E'.
-    ENDIF.
     IF p_mail = abap_true AND s_mail[] IS INITIAL.
       MESSAGE 'Enter at least one e-mail address' TYPE 'E'.
     ENDIF.
@@ -554,6 +538,6 @@ AT SELECTION-SCREEN.
 
 START-OF-SELECTION.
   IF sy-batch = abap_true AND p_pc = abap_true.
-    MESSAGE 'PC download is not possible in background - use server file or e-mail' TYPE 'E'.
+    MESSAGE 'PC download is not possible in background - use the e-mail option' TYPE 'E'.
   ENDIF.
   NEW lcl_extract( )->run( ).

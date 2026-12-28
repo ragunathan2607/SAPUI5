@@ -20,7 +20,6 @@ Full source: `ZMOC_DASHBOARD_EXTRACT.abap` (same folder).
 Output options:
 - **ALV** on screen (you can check the data and export it).
 - **PC file** (`MOC_Dashboard_Extract.xlsx`).
-- **Server file** (AL11).
 - **E-mail** with the XLSX attached, which can be combined with any of the above.
 
 The file name is always the same and the sheet is always named `MOC`.
@@ -32,34 +31,9 @@ The file name is always the same and the sheet is always named `MOC`.
 3. Delete the generated lines, then paste the **whole** content of `ZMOC_DASHBOARD_EXTRACT.abap`.
 4. Save (Ctrl+S). **Check** (Ctrl+F2).
 
-## Step 2 – Text elements
+## Step 2 – Activate
 
-Menu **Goto → Text Elements**:
-
-**Text Symbols** tab:
-
-| Sym | Text |
-|---|---|
-| B01 | Selection |
-| B02 | Output |
-| B03 | E-mail |
-
-**Selection Texts** tab:
-
-| Name | Text |
-|---|---|
-| S_TYPE | MOC Type |
-| S_STAT | MOC Status |
-| S_CRDAT | Created On |
-| P_ALV | Show list (ALV) |
-| P_PC | Save to PC folder |
-| P_SRV | Save to server folder (AL11) |
-| P_PCDIR | PC folder |
-| P_SRDIR | Server folder |
-| P_MAIL | Send by e-mail |
-| S_MAIL | E-mail address |
-
-Save → **Activate** the text elements and the program (Ctrl+F3).
+No text elements are needed: the screen texts are set in the code (`INITIALIZATION`). Just **Activate** (Ctrl+F3).
 
 ## Step 3 – First test (dialog)
 
@@ -79,15 +53,13 @@ Save → **Activate** the text elements and the program (Ctrl+F3).
 
 ## Step 4 – Daily background job
 
-1. **Variant**: SE38 → F8 → no selections → choose **Save to server folder** (folder from AL11, e.g. `/usr/sap/<SID>/MOC/`) and/or tick **Send by e-mail** with the mailbox address → **Save as Variant** `DAILY`.
+1. **Variant**: SE38 → F8 → no selections → keep **Show list (ALV)** → tick **Send by e-mail** and enter the receiving mailbox address(es) → **Save as Variant** `DAILY`. In background the list goes to the spool and the XLSX is sent by mail.
 2. **Job**: SM36 → Job name `ZMOC_DASHBOARD_EXTRACT_DAILY` → Step → ABAP program `ZMOC_DASHBOARD_EXTRACT`, variant `DAILY` → Start condition **Date/Time**, e.g. 05:00, **Periodic job → Daily** → Save.
 3. **Batch user** (step user) needs:
    - MOC display authorization for **all** MOCs. `C_ChgMgmtReqWorklist` has access control, so missing authorization means missing rows. Use the same role as the Power BI service user (guide 07).
-   - `S_DATASET` write for the server folder.
    - An e-mail address in SU01 if the mail option is used (sender), and SCOT configured.
 4. To get the file to SharePoint:
-   - **Option A:** a Power Automate flow on the receiving mailbox saves the attachment `MOC_Dashboard_Extract.xlsx` to the SharePoint folder and overwrites it.
-   - **Option B:** Basis moves the server file to SharePoint/OneDrive.
+   - A Power Automate flow on the receiving mailbox saves the attachment `MOC_Dashboard_Extract.xlsx` to the SharePoint folder and overwrites it.
 
 ## Step 5 – Closure date extension (already coded)
 
@@ -114,8 +86,7 @@ The Closure_Date column is the date on the MOC screen, which already includes th
 | 3 | MOC in preparation | Owner filled, Startup_Approval_Date blank |
 | 4 | MOC with ZAM_SU_APP approved | Startup_Approval_Date = approval date |
 | 5 | PC file | Sheet `MOC`, real dates, blanks not "-" |
-| 6 | Server file, then AL11 | File `MOC_Dashboard_Extract.xlsx` in the folder, overwritten on the second run |
-| 7 | E-mail option | SOST shows the mail with the XLSX attachment |
-| 8 | Background job (SM37) | Finished, spool message "<n> MOCs extracted" |
-| 9 | Selection MOC Type = ZC3 | Only Emergency MOCs |
-| 10 | Temporary MOC with an approved ZMOC_CL_EX | Closure_Extended = Yes, Closure_Date = new (extended) date; MOC with only a rejected / in-process extension = No |
+| 6 | E-mail option | SOST shows the mail with the XLSX attachment |
+| 7 | Background job (SM37) | Finished, spool message "<n> MOCs extracted" |
+| 8 | Selection MOC Type = ZC3 | Only Emergency MOCs |
+| 9 | Temporary MOC with an approved ZMOC_CL_EX | Closure_Extended = Yes, Closure_Date = new (extended) date; MOC with only a rejected / in-process extension = No |
