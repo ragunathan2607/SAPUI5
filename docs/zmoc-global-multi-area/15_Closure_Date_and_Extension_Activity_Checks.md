@@ -22,8 +22,8 @@ Objects:
 | 1 | Message `ZMOC_MSG` 050 | new text |
 | 2 | Enhancement `ZENH_MOC_ROOT_ADD_FLS_VAL` → `GET_DATA` | 1 line changed (Closure Date lock) |
 | 3 | New FM `ZMOC_CHK_EXT_ACT_ALLOWED` (group `ZMOC_FUG`) | new |
-| 4 | New implicit enhancement in `/IAM/CL_I_ADD_ACTIVITY` → `CHECK_PARAMETERS` (add activity from the MOC) | new |
-| 5 | New implicit enhancement in `/IAM/CL_ACT_ADD_ACTIVITY` → `CHECK_PARAMETERS` (add activity from another activity) | new |
+| 4 | New **pre-exit** (class enhancement) on `/IAM/CL_I_ADD_ACTIVITY` → `CHECK_PARAMETERS` (add activity from the MOC) | new |
+| 5 | New **pre-exit** (class enhancement) on `/IAM/CL_ACT_ADD_ACTIVITY` → `CHECK_PARAMETERS` (add activity from another activity) | new |
 | 6 | Method `ZMOC_CL_ACT_NOTIFICATION=>UPDATE_CLOSURE_DATE` | 1 line changed (recommended) |
 
 ---
@@ -95,7 +95,17 @@ Leave everything else in the block unchanged (the `ZMOC_CHK_ADMIN_ROLE` call and
 
 ## Step 3 – Extension activity only for Temporary MOCs
 
-How an activity is added by hand: the **Add Activity** button calls a standard BOPF action. On the MOC it runs `/IAM/CL_I_ADD_ACTIVITY`, and from inside an activity ("add as child / sibling") it runs `/IAM/CL_ACT_ADD_ACTIVITY`. Both first run their method `CHECK_PARAMETERS`. When that method raises an error, the activity is **not created** and the message is shown on the screen. We add our check at the start of `CHECK_PARAMETERS` in both classes.
+How an activity is added by hand: the **Add Activity** button calls a standard BOPF action. On the MOC it runs `/IAM/CL_I_ADD_ACTIVITY`, and from inside an activity ("add as child / sibling") it runs `/IAM/CL_ACT_ADD_ACTIVITY`. Both first run their method `CHECK_PARAMETERS`. When that method raises an error, the activity is **not created** and the message is shown on the screen. We add our check as a **pre-exit** (pre-method) of `CHECK_PARAMETERS` in both classes, so it runs just before the standard method.
+
+**Why pre-exit (and not post or overwrite):**
+
+| Exit type | Fits? | Reason |
+|---|---|---|
+| **Pre-exit** | **Yes** | Runs before the standard check. It gets the same parameters (`is_parameters`, the key, `co_message`) and can raise the same exception `/IAM/CX_BOBF_MAIN`, which stops the activity from being created. |
+| Post-exit | Works, but later | Runs after the standard check, still before the activity is created. It would also work, but the pre-exit stops earlier and skips the standard checks for an activity we reject anyway. |
+| Overwrite-exit | No | Replaces the whole standard method: you would have to copy all of SAP's checks (template, type, due date, partner) into Z code and maintain them after every SAP upgrade. |
+
+The method `EXECUTE` itself can't be used for this: a pre-exit there can't set the failed key, and an overwrite would again mean copying standard code.
 
 ### 3a – New FM `ZMOC_CHK_EXT_ACT_ALLOWED`
 
@@ -183,11 +193,14 @@ ENDFUNCTION.
 
 ### 3b – Enhancement in `/IAM/CL_I_ADD_ACTIVITY` (add from the MOC)
 
-1. **SE24** → class `/IAM/CL_I_ADD_ACTIVITY` → **Display** → double-click method **`CHECK_PARAMETERS`**.
-2. Menu **Edit → Enhancement Operations → Show Implicit Enhancement Options**. A line with `"""""""""` appears right after `METHOD check_parameters.`
-3. Right-click that line → **Enhancement Implementation → Create Implementation** → choose **Code**.
-4. Name `ZENH_MOC_EXT_ACT_TEMP_ISS`, text `Extension activity only for Temporary MOC (issue)`, package `ZMOC`, your TR.
-5. Paste between `ENHANCEMENT 1 ...` and `ENDENHANCEMENT.`:
+1. **SE24** → class `/IAM/CL_I_ADD_ACTIVITY` → **Display**.
+2. Menu **Class → Enhance** (or the spiral *Enhance* button).
+3. Popup *Create Enhancement Implementation*: name `ZENH_MOC_EXT_ACT_TEMP_ISS`, text `Extension activity only for Temporary MOC (issue)` → Enter → package `ZMOC`, your TR.
+4. Tab **Methods** → put the cursor on the line **`CHECK_PARAMETERS`**.
+5. Menu **Edit → Enhancement Operations → Insert Pre-Method**. A button appears in the *Pre-Exit* column of that line.
+6. Click that button → the editor opens method `IPR_ZENH_MOC_EXT_ACT_TEMP_ISS~CHECK_PARAMETERS`.
+   Check its signature (button *Signature*): it shows `IS_PARAMETERS`, `IV_ISSUE_KEY`, `CO_MESSAGE` and **RAISING `/IAM/CX_BOBF_MAIN`**.
+7. Paste between `METHOD ...` and `ENDMETHOD.`:
 
 ```abap
 *   <BOI> Extension activity (Z21) only for Temporary MOCs
@@ -212,11 +225,11 @@ ENDFUNCTION.
 *   <EOI>
 ```
 
-6. **Activate** (Ctrl+F3).
+8. **Activate** (Ctrl+F3) – activate the class enhancement itself, not only the method.
 
 ### 3c – Enhancement in `/IAM/CL_ACT_ADD_ACTIVITY` (add from an activity)
 
-Same steps as 3b, but in class **`/IAM/CL_ACT_ADD_ACTIVITY`**, method **`CHECK_PARAMETERS`**. Name the implementation `ZENH_MOC_EXT_ACT_TEMP_ACT`. Here the method gets the **activity** key, so we read its MOC first:
+Same steps as 3b (Class → Enhance → Insert **Pre-Method**), but in class **`/IAM/CL_ACT_ADD_ACTIVITY`**, method **`CHECK_PARAMETERS`**. Name the enhancement implementation `ZENH_MOC_EXT_ACT_TEMP_ACT`. Its pre-method signature has `IS_PARAMETERS`, `IV_ACTIVITY_KEY`, `CO_MESSAGE`. Here the method gets the **activity** key, so we read its MOC first:
 
 ```abap
 *   <BOI> Extension activity (Z21) only for Temporary MOCs
@@ -255,7 +268,11 @@ Same steps as 3b, but in class **`/IAM/CL_ACT_ADD_ACTIVITY`**, method **`CHECK_P
 
 **Activate**.
 
-> If you used another message number in Step 1, replace `e050` in both enhancements.
+> If you used another message number in Step 1, replace `e050` in both pre-methods.
+>
+> Inside a pre-method the original parameters are used directly by name, as shown. Standard attributes of the class are reached with `core_object->...`; we don't need any here.
+>
+> If the pre-method signature in your system does **not** show `RAISING /IAM/CX_BOBF_MAIN`, the `RAISE EXCEPTION` gives a syntax error. In that case delete the pre-method and use an implicit enhancement at the start of `CHECK_PARAMETERS` instead, with exactly the same code. That always works, because the code then sits inside the standard method.
 
 ---
 
