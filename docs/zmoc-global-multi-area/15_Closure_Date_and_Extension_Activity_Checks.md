@@ -227,6 +227,8 @@ ENDFUNCTION.
 
 8. **Activate** (Ctrl+F3) – activate the class enhancement itself, not only the method.
 
+> **Not needed in this project:** the activity screen is a custom component and doesn't use the standard *add from activity* action. Step 3c is kept only for reference; skip it, and leave `ZENH_MOC_EXT_ACT_TEMP_ACT` out of the transport.
+
 ### 3c – Enhancement in `/IAM/CL_ACT_ADD_ACTIVITY` (add from an activity)
 
 Same steps as 3b (Class → Enhance → Insert **Pre-Method**), but in class **`/IAM/CL_ACT_ADD_ACTIVITY`**, method **`CHECK_PARAMETERS`**. Name the enhancement implementation `ZENH_MOC_EXT_ACT_TEMP_ACT`. Its pre-method signature has `IS_PARAMETERS`, `IV_ACTIVITY_KEY`, `CO_MESSAGE`. Here the method gets the **activity** key, so we read its MOC first:
