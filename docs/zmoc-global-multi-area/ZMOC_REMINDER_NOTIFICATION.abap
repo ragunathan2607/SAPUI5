@@ -23,7 +23,7 @@
 *&            | <date>     | <developer>  | HTML mail built in code (no
 *&            |            |              | SO10 texts), same layout as
 *&            |            |              | the other MOC mails: subject
-*&            |            |              | Reminder n: | Type | Text | No,
+*&            |            |              | Reminder n: | Text | MOC No,
 *&            |            |              | aligned detail table, link,
 *&            |            |              | do-not-reply line
 *&------------------------------------------------------------------------*
@@ -344,7 +344,7 @@ ENDFORM.
 
 *&---------------------------------------------------------------------*
 *& Form f_build_and_send_email
-*&   Subject : Reminder n: | <MOC Type> | <Text> | <MOC Number>
+*&   Subject : Reminder n: | <Text> | <MOC Number>
 *&   Body    : Dear User / reminder text / aligned MOC details /
 *&             link / do-not-reply line
 *&---------------------------------------------------------------------*
@@ -369,21 +369,21 @@ FORM f_build_and_send_email USING f_moc TYPE gty_moc_data.
   CASE f_moc-diff_days.
     WHEN gc_days_rem1.
       lwf_no       = `1`.
-      lwf_subj_txt = `Closure Pending`.
+      lwf_subj_txt = `MOC Closure Pending`.
       lwf_intro    = |This is a reminder that the startup of the MOC below was approved | &&
                      |<strong>{ f_moc-diff_days } days</strong> ago and the MOC is not closed yet.|.
       lwf_action   = |Please complete the pending activities and close the MOC | &&
                      |before <strong>{ lwf_due_txt }</strong>.|.
     WHEN gc_days_rem2.
       lwf_no       = `2`.
-      lwf_subj_txt = `Closure Pending`.
+      lwf_subj_txt = `MOC Closure Pending`.
       lwf_intro    = |This is the second reminder. The startup of the MOC below was approved | &&
                      |<strong>{ f_moc-diff_days } days</strong> ago and the MOC is still not closed.|.
       lwf_action   = |The MOC becomes overdue on <strong>{ lwf_due_txt }</strong> | &&
                      |({ gc_days_rem3 - gc_days_rem2 } days from today). Please close the MOC before this date.|.
     WHEN gc_days_rem3.
       lwf_no       = `3`.
-      lwf_subj_txt = `Overdue Alert - Closure Pending`.
+      lwf_subj_txt = `Overdue Alert - MOC Closure Pending`.
       lwf_intro    = |<span style="color:#C00000;"><strong>Overdue alert:</strong></span> | &&
                      |the startup of the MOC below was approved <strong>{ f_moc-diff_days } days</strong> ago | &&
                      |and the MOC is still open.|.
@@ -392,8 +392,8 @@ FORM f_build_and_send_email USING f_moc TYPE gty_moc_data.
       RETURN.
   ENDCASE.
 
-* Subject: Reminder n: | <MOC Type> | <Text> | <MOC Number>
-  gwf_subject = |Reminder { lwf_no }: \| { f_moc-type_text } \| { lwf_subj_txt } \| { lwf_moc_no }|.
+* Subject: Reminder n: | <Text> | <MOC Number>
+  gwf_subject = |Reminder { lwf_no }: \| { lwf_subj_txt } \| { lwf_moc_no }|.
 
 * MOC details - one aligned row per field
   DATA(lwf_type)  = f_moc-type_text.
