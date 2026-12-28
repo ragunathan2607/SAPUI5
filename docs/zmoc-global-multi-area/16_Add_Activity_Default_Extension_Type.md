@@ -14,7 +14,7 @@ The add from inside an activity is not changed, because the activity screen is a
 | Feeder class | `/MOC/CL_UIFDR_ACT_ADD_TEMPL` |
 | Our change | new **post-exit** on method `IF_FPM_GUIBB_SEARCH~GET_DATA` (class enhancement `ZENH_MOC_ADD_ACT_DEF_TYPE`) |
 
-How it works: when the popup opens, FPM calls `GET_DATA` with event `FPM_OPEN_DIALOG`. After the standard code has run, our post-exit puts *Z21* into the Type filter, unless the user has entered a different type. It then runs the same standard search that **Go** runs (`/IAM/CL_ACT_TEMPLATE_SEARCH`, with the same *create* authorization check) and puts the result into the list. The feeder keeps the result, so **OK** adds the selected template exactly as after Go.
+How it works: when the popup opens, FPM calls `GET_DATA` with event `FPM_OPEN_DIALOG`. After the standard code has run, our post-exit puts *Z21* into the Type filter, unless the user has entered a different type. It then raises the standard **Go** event, so SAP's own search runs with that filter (same *create* authorization check) and fills the list. **OK** works exactly as after a manual Go.
 
 > No-code alternative (per user only): in the popup, set Type, then use **Standard \* → Save As**, give it a name and tick **Set as Default**. This works only for the user who saves it. The code below works for everybody.
 
@@ -28,28 +28,21 @@ How it works: when the popup opens, FPM calls `GET_DATA` with event `FPM_OPEN_DI
 4. Tab **Methods** → put the cursor on the line **`IF_FPM_GUIBB_SEARCH~GET_DATA`**.
 5. Menu **Edit → Enhancement Operations → Insert Post-Method**.
 6. Click the button in the *Post-Exit* column → the editor opens `IPO_ZENH_MOC_ADD_ACT_DEF_TYPE~GET_DATA`.
-   In a post-method the standard exporting parameters are **changing**, so `EV_SEARCH_CRITERIA_CHANGED`, `ET_RESULT_LIST` and `CT_FPM_SEARCH_CRITERIA` can all be set. The private attributes and methods of the class (`MT_RESULT`, `GET_CR_TYPE`) are reached with `core_object->`.
+   In a post-method the standard exporting parameters are **changing**, so `EV_SEARCH_CRITERIA_CHANGED` and `CT_FPM_SEARCH_CRITERIA` can both be set.
 7. Paste between `METHOD ...` and `ENDMETHOD.`:
 
 ```abap
 *"----------------------------------------------------------------------*
 *& Description : Add Activity popup on the MOC: default the filter
 *&               Type = Z21 (Temporary MOC Closure Date Extension)
-*&               and show the result at once (no "Go" needed)
+*&               and run the search at once (no "Go" needed)
 *"----------------------------------------------------------------------*
     CONSTANTS:
       lc_attr_type TYPE string       VALUE 'ACTTYPE',
-      lc_ext_type  TYPE /moc/acttype VALUE 'Z21',
-      lc_max_hits  TYPE i            VALUE 100.
+      lc_ext_type  TYPE /moc/acttype VALUE 'Z21'.
 
-    DATA: ls_crit     LIKE LINE OF ct_fpm_search_criteria,
-          lt_act_r    TYPE rsdsselopt_t,
-          lt_empty    TYPE rsdsselopt_t,
-          lt_found    TYPE /iam/if_config_access_act=>tt_result_fields,
-          ls_found    TYPE /iam/if_config_access_act=>ts_result_fields,
-          ls_result   TYPE /moc/s_ui_activity_template,
-          lt_result   TYPE /moc/t_ui_activity_template,
-          lwv_found   TYPE abap_bool.
+    DATA: ls_crit   LIKE LINE OF ct_fpm_search_criteria,
+          lwv_found TYPE abap_bool.
 
     FIELD-SYMBOLS <ls_crit> LIKE LINE OF ct_fpm_search_criteria.
 
@@ -80,49 +73,15 @@ How it works: when the popup opens, FPM calls `GET_DATA` with event `FPM_OPEN_DI
     ENDIF.
     ev_search_criteria_changed = abap_true.
 
-*   2. Run the same search as "Go" (same standard API, same
-*      authorization check), for type Z21 only
-    APPEND VALUE #( sign = 'I' option = 'EQ' low = lc_ext_type ) TO lt_act_r.
-
-    TRY.
-        /iam/cl_act_template_search=>search_activity_templates(
-          EXPORTING
-            iv_application         = /iam/if_appl_c=>sc_application-moc
-            iv_max_num_results     = lc_max_hits
-            it_act_templ_selection = lt_empty
-            it_templdesc_selection = lt_empty
-            it_act_type_selection  = lt_act_r
-            it_code_selection      = lt_empty
-            it_codegroup_selection = lt_empty
-            iv_auth_actvt          = /iam/if_activity_authority=>sc_activity_actvt-create
-            iv_issue_type          = core_object->get_cr_type( )
-          IMPORTING
-            et_act_template_result = lt_found ).
-      CATCH /iam/cx_iam_config.
-        RETURN.     " filter is still set, user can press Go
-    ENDTRY.
-
-    LOOP AT lt_found INTO ls_found.
-      CLEAR ls_result.
-      ls_result-activity_template = ls_found-act_template.
-      ls_result-description       = ls_found-act_template_desc.
-      ls_result-acttype           = ls_found-acttype.
-      ls_result-acttype_desc      = ls_found-acttype_desc.
-      APPEND ls_result TO lt_result.
-    ENDLOOP.
-
-*   3. Hand the result to the popup (feeder keeps it for OK)
-    core_object->mt_result = lt_result.
-    et_result_list         = lt_result.
-```
-
-**If the list is still empty** although the debugger shows rows in `ET_RESULT_LIST` at the end of the post-method, the popup doesn't take results at open time in your release. Then replace part 2 and part 3 (from `APPEND VALUE #( sign = 'I'` to the end) with this single statement. It asks FPM to press **Go** for the user, and the standard search then runs with the Z21 filter:
-
-```abap
-*   2. Let FPM run the standard search ("Go") right after the popup opens
+*   2. "Press Go" for the user: FPM runs this event right after the
+*      popup is open, so the standard search runs with Type = Z21 and
+*      the standard code fills the list (no loop: this post-exit only
+*      acts on FPM_OPEN_DIALOG, the search event is FPM_EXECUTE_SEARCH)
     cl_fpm_factory=>get_instance( )->raise_event_by_id(
-      if_fpm_guibb_search=>fpm_execute_search ).
+      iv_event_id = if_fpm_guibb_search=>fpm_execute_search ).
 ```
+
+Why not fill the list directly in the post-exit: when the popup opens, FPM shows the filter values from `GET_DATA` but builds the result list only after a search event. So the list stayed empty even though `ET_RESULT_LIST` was filled. Raising the **Go** event (`FPM_EXECUTE_SEARCH`) runs SAP's own search: the feeder's `PROCESS_EVENT` runs `SEARCH_ACTIVITY_TEMPLATES` with the Z21 filter, then `GET_DATA` returns the list.
 
 8. **Save** and **Activate** (activate the enhancement implementation itself as well).
 
@@ -139,5 +98,9 @@ How it works: when the popup opens, FPM calls `GET_DATA` with event `FPM_OPEN_DI
 | 5 | User with an own default variant that has a Type filter | Own variant is kept, no change |
 
 > If the popup opens without the filter: open it with **Ctrl+Shift+right-click → Technical Help**. Check that the configuration is `/MOC/S_ACT_ADD_TEMPL` and the feeder is `/MOC/CL_UIFDR_ACT_ADD_TEMPL`. If the feeder class is different, put the post-exit on that class.
+
+> **If the list is still empty:** set a breakpoint in `/MOC/CL_UIFDR_ACT_ADD_TEMPL` → `IF_FPM_GUIBB_SEARCH~PROCESS_EVENT` and open the popup.
+> - **Not reached with `FPM_EXECUTE_SEARCH`:** the event was raised before the popup was ready. Move the raise into a **post-exit of `PROCESS_EVENT`** with `CHECK io_event->mv_event_id = 'FPM_OPEN_DIALOG'.`, the same call, and keep part 1 in `GET_DATA`.
+> - **Reached, but `IT_FPM_SEARCH_CRITERIA` has an empty ACTTYPE:** the filter wasn't taken over yet. Tell me what you see and I'll adjust the code.
 
 Transport: enhancement implementation `ZENH_MOC_ADD_ACT_DEF_TYPE` on a workbench TR (can go with the TR of guide 15).
