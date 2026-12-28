@@ -25,7 +25,9 @@
 *&            |            |              | the other MOC mails: subject
 *&            |            |              | Reminder n: | Text | MOC No,
 *&            |            |              | aligned detail table, link,
-*&            |            |              | do-not-reply line
+*&            |            |              | do-not-reply line. One mail:
+*&            |            |              | To = Process Safety team,
+*&            |            |              | CC = MOC Owner(s)
 *&------------------------------------------------------------------------*
 *&
 *& Logic
@@ -34,8 +36,9 @@
 *&    activity (ZAM_SU_APP, status 07) from ZMOC_ACT_CMT_LOG (latest).
 *& 3. Days since approval = 90 -> Reminder 1, 173 -> Reminder 2,
 *&    181 -> Reminder 3 (overdue alert).
-*& 4. Mail to the MOC Owner(s) + Process Safety team (TVARVC
-*&    ZEHS_PROC_SAF_TEAM_EMAIL), each address once.
+*& 4. One mail: To = Process Safety team (TVARVC
+*&    ZEHS_PROC_SAF_TEAM_EMAIL), CC = MOC Owner(s). If the TVARVC
+*&    entry is empty, the MOC Owner(s) get the mail in To.
 *&---------------------------------------------------------------------*
 REPORT zmoc_reminder_notification.
 
@@ -73,7 +76,8 @@ CONSTANTS:
 
 DATA: gwf_today    TYPE sy-datum,
       gwl_moc_data TYPE STANDARD TABLE OF gty_moc_data WITH EMPTY KEY,
-      gwl_recip    TYPE STANDARD TABLE OF adr6-smtp_addr WITH EMPTY KEY,
+      gwl_recip    TYPE STANDARD TABLE OF adr6-smtp_addr WITH EMPTY KEY,   " CC: MOC Owner(s)
+      gwl_to       TYPE STANDARD TABLE OF adr6-smtp_addr WITH EMPTY KEY,   " To: Process Safety team
       gwl_partner  TYPE STANDARD TABLE OF gty_partner WITH EMPTY KEY,
       gwf_owners   TYPE string,
       gwf_subject  TYPE string,
@@ -221,10 +225,10 @@ FORM f_process_notification.
   ENDIF.
 
   LOOP AT gwl_moc_data ASSIGNING FIELD-SYMBOL(<gfs_moc1>).
-    CLEAR: gwl_recip, gwf_owners.
+    CLEAR: gwl_recip, gwl_to, gwf_owners.
     PERFORM f_fetch_recipients USING <gfs_moc1>-db_key.
 
-    IF gwl_recip IS INITIAL.
+    IF gwl_to IS INITIAL.
       WRITE: / TEXT-003, <gfs_moc1>-issue_id.
       CONTINUE.
     ENDIF.
@@ -236,7 +240,7 @@ ENDFORM.
 
 *&---------------------------------------------------------------------*
 *& Form f_fetch_recipients
-*&   MOC Owner(s) + Process Safety team; also the owner names
+*&   To = Process Safety team, CC = MOC Owner(s); also the owner names
 *&---------------------------------------------------------------------*
 FORM f_fetch_recipients USING f_db_key TYPE /iam/d_i_root-db_key.
 
@@ -281,8 +285,8 @@ FORM f_fetch_recipients USING f_db_key TYPE /iam/d_i_root-db_key.
     ENDLOOP.
   ENDIF.
 
-  " Process Safety team (TVARVC)
-  PERFORM f_fetch_saf_team_email CHANGING gwl_recip.
+  " Process Safety team (TVARVC) -> To
+  PERFORM f_fetch_saf_team_email CHANGING gwl_to.
 
   " each address only once (case-insensitive)
   LOOP AT gwl_recip ASSIGNING FIELD-SYMBOL(<gfs_recip>).
@@ -290,6 +294,23 @@ FORM f_fetch_recipients USING f_db_key TYPE /iam/d_i_root-db_key.
   ENDLOOP.
   SORT gwl_recip.
   DELETE ADJACENT DUPLICATES FROM gwl_recip.
+
+  LOOP AT gwl_to ASSIGNING FIELD-SYMBOL(<gfs_to>).
+    TRANSLATE <gfs_to> TO LOWER CASE.
+  ENDLOOP.
+  SORT gwl_to.
+  DELETE ADJACENT DUPLICATES FROM gwl_to.
+
+  " an address already in To is not repeated in CC
+  LOOP AT gwl_to INTO DATA(lwf_to).
+    DELETE gwl_recip WHERE table_line = lwf_to.
+  ENDLOOP.
+
+  " no Process Safety address maintained -> MOC Owner(s) in To
+  IF gwl_to IS INITIAL.
+    gwl_to = gwl_recip.
+    CLEAR gwl_recip.
+  ENDIF.
 
 ENDFORM.
 
@@ -454,7 +475,8 @@ FORM f_send_email USING f_subject TYPE string
 *     Full subject (the document subject below is cut at 50 characters)
       lo_send_request->set_message_subject( ip_subject = f_subject ).
 
-      LOOP AT gwl_recip INTO DATA(lwf_smtp).
+*     To: Process Safety team
+      LOOP AT gwl_to INTO DATA(lwf_smtp).
         TRY.
             lo_recipient = cl_cam_address_bcs=>create_internet_address(
               CONV ad_smtpadr( lwf_smtp ) ).
@@ -463,6 +485,20 @@ FORM f_send_email USING f_subject TYPE string
               i_express   = abap_true ).
           CATCH cx_address_bcs.
             WRITE: / TEXT-006, 'Failed to add recipient:', lwf_smtp.
+        ENDTRY.
+      ENDLOOP.
+
+*     CC: MOC Owner(s)
+      LOOP AT gwl_recip INTO lwf_smtp.
+        TRY.
+            lo_recipient = cl_cam_address_bcs=>create_internet_address(
+              CONV ad_smtpadr( lwf_smtp ) ).
+            lo_send_request->add_recipient(
+              i_recipient = lo_recipient
+              i_express   = abap_true
+              i_copy      = abap_true ).
+          CATCH cx_address_bcs.
+            WRITE: / TEXT-006, 'Failed to add CC recipient:', lwf_smtp.
         ENDTRY.
       ENDLOOP.
 
