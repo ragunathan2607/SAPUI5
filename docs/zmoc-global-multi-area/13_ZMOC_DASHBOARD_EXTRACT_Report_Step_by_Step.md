@@ -1,6 +1,6 @@
 # Report `ZMOC_DASHBOARD_EXTRACT` – Step by Step
 
-The report writes the daily file for the Power BI MOC Dashboard. It contains one row per MOC, with the same 16 columns and order as sheet **MOC** of `11_MOC_Dashboard_Excel_Extract_Template.xlsx`.
+The report writes the daily file for the Power BI MOC Dashboard. It contains one row per MOC, with the same 15 columns and order as sheet **MOC** of `11_MOC_Dashboard_Excel_Extract_Template.xlsx`.
 Full source: `ZMOC_DASHBOARD_EXTRACT.abap` (same folder).
 
 ## Step 0 – What the report does
@@ -15,7 +15,7 @@ Full source: `ZMOC_DASHBOARD_EXTRACT.abap` (same folder).
 | MOC_Owner | person involved with role `ZMOC_OWN` |
 | Startup_Approval_Date | date `ZAM_SU_APP` was approved (`ZMOC_ACT_CMT_LOG` status 07); blank if not approved |
 | MOC_Workflow_Status | `z_moc_asta_des` |
-| Original_Closure_Date, Extension_Count | **your logic** in method `FILL_EXTENSION` (Step 5). Until then: blank / 0 |
+| Closure_Extended | `Yes` when the MOC has an approved (07) or completed (09) activity with template `ZMOC_CL_EX` (*Temporary MOC Closure Date Extension*), else `No` (method `FILL_EXTENSION`) |
 
 Output options:
 - **ALV** on screen (you can check the data and export it).
@@ -73,7 +73,7 @@ Save → **Activate** the text elements and the program (Ctrl+F3).
 3. Run again → **Save to PC folder** → F4 to choose a folder → F8. Open the file and check:
    - The sheet name is `MOC` and row 1 holds the template headers.
    - Dates are real dates, and empty dates are blank cells.
-   - Extension_Count is 0 (until Step 5).
+   - Closure_Extended is `Yes` for MOCs with an approved closure-date extension.
 
 > If a header in the file shows a shortened text, check that `set_fixed_header_text( 'L' )` is in method `SET_HEADERS`.
 
@@ -89,18 +89,16 @@ Save → **Activate** the text elements and the program (Ctrl+F3).
    - **Option A:** a Power Automate flow on the receiving mailbox saves the attachment `MOC_Dashboard_Extract.xlsx` to the SharePoint folder and overwrites it.
    - **Option B:** Basis moves the server file to SharePoint/OneDrive.
 
-## Step 5 – Closure date extension: where you add your code
+## Step 5 – Closure date extension (already coded)
 
-Open the report → method **`FILL_EXTENSION`** (search for `ADD YOUR LOGIC HERE`).
+Method **`FILL_EXTENSION`** reads `/IAM/D_ACT_ROOT` once:
+- template `ZMOC_CL_EX` (type Z21, *Temporary MOC Closure Date Extension*)
+- status 07 (approved, the event that updates the closure date) or 09
+- for the extracted MOCs.
 
-- Fill **2 fields** per MOC:
-  - `<ls_work>-original_closure_date`: the first closure date before any extension. Leave it blank if the date was never extended.
-  - `<ls_work>-extension_count`: the number of approved extensions (0 if none).
-- Use the MOC key `<ls_work>-issue_uuid`. It equals `/IAM/D_I_ROOT-DB_KEY` and `/IAM/D_ACT_ROOT-PAR_ISSUE_UUID`.
-- Read the data with **one** SELECT before the loop (`FOR ALL ENTRIES IN @mt_work`), then fill the fields in the loop. A commented skeleton is already in the method.
-- Delete the default loop at the end of the method (the one that sets `extension_count = 0`) once your logic fills both fields.
+If at least one such activity exists, `Closure_Extended = Yes`, otherwise `No`. The dashboard tile counts the MOCs with `Yes`, not the number of extensions.
 
-Nothing else in the report needs to change for the extension.
+The Closure_Date column is the date on the MOC screen, which already includes the extension.
 
 ## Step 6 – Power BI
 
@@ -111,7 +109,7 @@ Nothing else in the report needs to change for the extension.
 
 | # | Test | Expected |
 |---|---|---|
-| 1 | ALV, no selection | All MOCs, newest first, 16 columns with template headers |
+| 1 | ALV, no selection | All MOCs, newest first, 15 columns with template headers |
 | 2 | Single / Multiple / Global MOC | Area = name / `Area 1, Area 3` / `Global`; Unit blank for Multiple and Global |
 | 3 | MOC in preparation | Owner filled, Startup_Approval_Date blank |
 | 4 | MOC with ZAM_SU_APP approved | Startup_Approval_Date = approval date |
@@ -120,4 +118,4 @@ Nothing else in the report needs to change for the extension.
 | 7 | E-mail option | SOST shows the mail with the XLSX attachment |
 | 8 | Background job (SM37) | Finished, spool message "<n> MOCs extracted" |
 | 9 | Selection MOC Type = ZC3 | Only Emergency MOCs |
-| 10 | After Step 5 | Extended temporary MOC shows Extension_Count ≥ 1 and Original_Closure_Date |
+| 10 | Temporary MOC with an approved ZMOC_CL_EX | Closure_Extended = Yes, Closure_Date = new (extended) date; MOC with only a rejected / in-process extension = No |

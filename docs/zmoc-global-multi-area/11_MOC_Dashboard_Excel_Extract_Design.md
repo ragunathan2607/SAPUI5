@@ -11,7 +11,7 @@ Template: `11_MOC_Dashboard_Excel_Extract_Template.xlsx` (same folder). It conta
 | Overdue MOCs | Open **and** Closure Date < extract date | Status_Code, Closure_Date, Extract_Date |
 | Overdue within 15 days | Open **and** Closure Date between extract date and +15 days | Status_Code, Closure_Date, Extract_Date |
 | Temporary MOCs | Open **and** Category = Temporary | MOC_Category |
-| Temporary MOCs Extension | Temporary **and** closure date extended at least once | Extension_Count (+ Original_Closure_Date) |
+| Temporary MOCs Extension | Temporary **and** closure date extended (count of MOCs) | Closure_Extended = Yes |
 | Emergency MOCs | Type = Emergency | MOC_Type |
 | Emergency MOCs not registered as Permanent | Type = Emergency **and** Category ≠ Permanent | MOC_Type, MOC_Category |
 | MOCs by Status | 02 Submitted, 11 Awaiting Approval, 03/04/05/D2 In Process, 08 Closed | Status_Code, MOC_Status |
@@ -20,9 +20,9 @@ Template: `11_MOC_Dashboard_Excel_Extract_Template.xlsx` (same folder). It conta
 | Recent MOCs | newest first | the 11 table columns + Created_On |
 | Filters | Area, Unit, Type, Category, Status, Owner, dates | MOC sheet |
 
-On your screenshot, **Overdue within 15 days ("--")** and **Temporary MOCs Extension (0)** are empty. This is because the current file has no extract date and no extension column.
+On your screenshot, **Overdue within 15 days ("--")** and **Temporary MOCs Extension (0)** are empty. This is because the current file has no extract date and no extension column (now Extract_Date and Closure_Extended).
 
-## 2. The template: one sheet `MOC` (table `tbl_MOC`), one row per MOC
+## 2. The template: one sheet `MOC` (table `tbl_MOC`), one row per MOC, 15 columns
 
 | # | Column | Type | Note |
 |---|---|---|---|
@@ -38,10 +38,9 @@ On your screenshot, **Overdue within 15 days ("--")** and **Temporary MOCs Exten
 | 10 | MOC_Status | Text | status text |
 | 11 | Startup_Approval_Date | Date | **blank** until Area Manager Startup Approval is approved |
 | 12 | Closure_Date | Date | current closure date (after extensions) |
-| 13 | Original_Closure_Date | Date | blank if never extended |
-| 14 | Extension_Count | Number | 0 if none |
-| 15 | MOC_Workflow_Status | Text | e.g. Area Manager Review - In Process |
-| 16 | Created_On | Date | for "Recent MOCs" sorting |
+| 13 | Closure_Extended | Text | `Yes` = approved closure-date extension (activity `ZMOC_CL_EX`), else `No` |
+| 14 | MOC_Workflow_Status | Text | e.g. Area Manager Review - In Process |
+| 15 | Created_On | Date | for "Recent MOCs" sorting |
 
 The other sheets are for help only: README (rules), DASHBOARD_MAP (tile → columns) and COLUMNS (SAP source of each column).
 
@@ -54,7 +53,7 @@ The other sheets are for help only: README (rules), DASHBOARD_MAP (tile → colu
 | Area / Unit codes (A1, U2) + Areaa / Unitt | keep **only the names** in Area / Unit | one column each, shown directly |
 | Dates as numbers (46154 …) | **real dates** dd.mm.yyyy | Power BI must read them as dates |
 | Startup Approval Date for Submitted MOCs | **blank** until approved | otherwise shows an approval that didn't happen |
-| – | **add** Extract_Date, Status_Code, Original_Closure_Date, Extension_Count, Created_On | needed for the empty tiles and sorting |
+| – | **add** Extract_Date, Status_Code, Closure_Extended, Created_On | needed for the empty tiles and sorting |
 
 ## 4. Rules for the daily upload
 
@@ -71,7 +70,7 @@ Open MOCs      = CALCULATE ( COUNTROWS ( tbl_MOC ), NOT tbl_MOC[Status_Code] IN 
 Overdue MOCs   = CALCULATE ( [Open MOCs], tbl_MOC[Closure_Date] < [AsOf] )
 Overdue 15d    = CALCULATE ( [Open MOCs], tbl_MOC[Closure_Date] >= [AsOf], tbl_MOC[Closure_Date] <= [AsOf] + 15 )
 Temporary MOCs = CALCULATE ( [Open MOCs], tbl_MOC[MOC_Category] = "Temporary" )
-Temp Extension = CALCULATE ( [Temporary MOCs], tbl_MOC[Extension_Count] >= 1 )
+Temp Extension = CALCULATE ( [Temporary MOCs], tbl_MOC[Closure_Extended] = "Yes" )
 Emergency MOCs = CALCULATE ( COUNTROWS ( tbl_MOC ), tbl_MOC[MOC_Type] = "Emergency" )
 Emergency not Permanent = CALCULATE ( [Emergency MOCs], tbl_MOC[MOC_Category] <> "Permanent" )
 Status Bucket (column) =
@@ -92,11 +91,10 @@ Status Bucket (column) =
 | MOC_Owner | MOC party with role `ZMOC_OWN` |
 | Startup_Approval_Date | `ZMOC_ACT_CMT_LOG`: date activity `ZAM_SU_APP` reached status 07 |
 | Closure_Date | MOC closure date (`DATE_LOCAL_RV`) |
-| Extension_Count, Original_Closure_Date | extension activities with Proposed Date (`ZPROPDAT`); template to confirm |
+| Closure_Extended | activity template `ZMOC_CL_EX` (type Z21, *Temporary MOC Closure Date Extension*) with status 07 approved / 09 completed |
 | Created_On | MOC creation date |
 
 ## 7. Open points
 
-1. Which activity template is the **closure-date extension**? This is needed for Extension_Count.
-2. Who produces the file daily: a manual export, or a small ABAP extract report run as a background job? The report is recommended, about 2 days to build.
-3. Which SharePoint folder will the file go to?
+1. Who produces the file daily: a manual export, or a small ABAP extract report run as a background job? The report is recommended, about 2 days to build.
+2. Which SharePoint folder will the file go to?

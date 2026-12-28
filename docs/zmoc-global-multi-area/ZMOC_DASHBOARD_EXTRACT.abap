@@ -22,7 +22,9 @@ CONSTANTS:
   gc_sheet      TYPE string VALUE `MOC`,
   gc_role_owner TYPE c LENGTH 10 VALUE 'ZMOC_OWN',
   gc_tmpl_su    TYPE c LENGTH 10 VALUE 'ZAM_SU_APP',
-  gc_approved   TYPE c LENGTH 2  VALUE '07'.
+  gc_approved   TYPE c LENGTH 2  VALUE '07',
+  gc_tmpl_ext   TYPE c LENGTH 10 VALUE 'ZMOC_CL_EX',
+  gc_completed  TYPE c LENGTH 2  VALUE '09'.
 
 * Helper fields for the selection screen
 DATA: gv_type  TYPE chgmgmtreqtype,
@@ -72,8 +74,7 @@ CLASS lcl_extract DEFINITION FINAL.
         moc_status            TYPE c LENGTH 60,
         startup_approval_date TYPE d,
         closure_date          TYPE d,
-        original_closure_date TYPE d,
-        extension_count       TYPE i,
+        closure_extended      TYPE c LENGTH 3,
         moc_workflow_status   TYPE c LENGTH 255,
         created_on            TYPE d,
       END OF ty_out,
@@ -291,46 +292,25 @@ CLASS lcl_extract IMPLEMENTATION.
 
 
   METHOD fill_extension.
-*=========================================================================*
-*  CLOSURE DATE EXTENSION   >>>>>>>>>>  ADD YOUR LOGIC HERE  <<<<<<<<<<   *
-*-------------------------------------------------------------------------*
-*  Fill for every MOC in MT_WORK:                                         *
-*    <ls_work>-original_closure_date  first closure date before any       *
-*                                     extension (leave INITIAL if the     *
-*                                     closure date was never extended)    *
-*    <ls_work>-extension_count        number of approved extensions       *
-*                                     (0 if none)                         *
-*  Available in each row:                                                 *
-*    <ls_work>-issue_uuid    = /IAM/D_I_ROOT-DB_KEY                       *
-*                            = /IAM/D_ACT_ROOT-PAR_ISSUE_UUID             *
-*    <ls_work>-closure_date  = current closure date (after extensions)    *
-*  Rule: read the extension data in ONE select (FOR ALL ENTRIES IN        *
-*  mt_work), then fill the 2 fields in the loop - no SELECT in the loop.  *
-*-------------------------------------------------------------------------*
-*  Example skeleton (replace <...>):                                      *
-*                                                                         *
-*    CHECK mt_work IS NOT INITIAL.                                        *
-*    SELECT par_issue_uuid, <proposed date / old date field>, ...         *
-*      FROM /iam/d_act_root                                               *
-*      FOR ALL ENTRIES IN @mt_work                                        *
-*      WHERE par_issue_uuid = @mt_work-issue_uuid                         *
-*        AND act_template   = '<extension template>'                      *
-*        AND lcycle_cd      = '<approved/completed status>'               *
-*      INTO TABLE @DATA(lt_ext).                                          *
-*    LOOP AT mt_work ASSIGNING FIELD-SYMBOL(<ls_work>).                   *
-*      <ls_work>-extension_count = REDUCE i( INIT n = 0                   *
-*                                    FOR e IN lt_ext                      *
-*                                    WHERE ( par_issue_uuid =             *
-*                                            <ls_work>-issue_uuid )       *
-*                                    NEXT n = n + 1 ).                    *
-*      <ls_work>-original_closure_date = <first old closure date>.        *
-*    ENDLOOP.                                                             *
-*=========================================================================*
+*   Closure date extended = the MOC has at least one approved
+*   "Temporary MOC Closure Date Extension" activity
+*   (template ZMOC_CL_EX, type Z21, status 07 approved / 09 completed).
+*   Closure_Extended = Yes / No. The dashboard counts the MOCs with Yes.
+    CHECK mt_work IS NOT INITIAL.
 
-*   Default until the extension logic is added: no extension
+    SELECT DISTINCT par_issue_uuid
+      FROM /iam/d_act_root
+      FOR ALL ENTRIES IN @mt_work
+      WHERE par_issue_uuid = @mt_work-issue_uuid
+        AND act_template   = @gc_tmpl_ext
+        AND ( lcycle_cd = @gc_approved OR lcycle_cd = @gc_completed )
+      INTO TABLE @DATA(lt_ext).
+    SORT lt_ext BY par_issue_uuid.
+
     LOOP AT mt_work ASSIGNING FIELD-SYMBOL(<ls_work>).
-      <ls_work>-extension_count = 0.
-      CLEAR <ls_work>-original_closure_date.
+      READ TABLE lt_ext TRANSPORTING NO FIELDS
+           WITH KEY par_issue_uuid = <ls_work>-issue_uuid BINARY SEARCH.
+      <ls_work>-closure_extended = COND #( WHEN sy-subrc = 0 THEN 'Yes' ELSE 'No' ).
     ENDLOOP.
   ENDMETHOD.
 
@@ -367,8 +347,7 @@ CLASS lcl_extract IMPLEMENTATION.
       ( field = 'MOC_STATUS'            text = 'MOC_Status' )
       ( field = 'STARTUP_APPROVAL_DATE' text = 'Startup_Approval_Date' )
       ( field = 'CLOSURE_DATE'          text = 'Closure_Date' )
-      ( field = 'ORIGINAL_CLOSURE_DATE' text = 'Original_Closure_Date' )
-      ( field = 'EXTENSION_COUNT'       text = 'Extension_Count' )
+      ( field = 'CLOSURE_EXTENDED'      text = 'Closure_Extended' )
       ( field = 'MOC_WORKFLOW_STATUS'   text = 'MOC_Workflow_Status' )
       ( field = 'CREATED_ON'            text = 'Created_On' ) ).
 
