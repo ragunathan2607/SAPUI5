@@ -14,7 +14,7 @@ The add from inside an activity is not changed, because the activity screen is a
 | Feeder class | `/MOC/CL_UIFDR_ACT_ADD_TEMPL` |
 | Our change | new **post-exit** on method `IF_FPM_GUIBB_SEARCH~GET_DATA` (class enhancement `ZENH_MOC_ADD_ACT_DEF_TYPE`) |
 
-How it works: when the popup opens, FPM calls `GET_DATA` with event `FPM_OPEN_DIALOG`. After the standard code has run, our post-exit adds the filter row *Type is Z21* when no Type filter is set yet. It then runs the same standard search that **Go** runs (`/IAM/CL_ACT_TEMPLATE_SEARCH`, with the same *create* authorization check) and puts the result into the list. The feeder keeps the result, so **OK** adds the selected template exactly as after Go.
+How it works: when the popup opens, FPM calls `GET_DATA` with event `FPM_OPEN_DIALOG`. After the standard code has run, our post-exit puts *Z21* into the Type filter, unless the user has entered a different type. It then runs the same standard search that **Go** runs (`/IAM/CL_ACT_TEMPLATE_SEARCH`, with the same *create* authorization check) and puts the result into the list. The feeder keeps the result, so **OK** adds the selected template exactly as after Go.
 
 > No-code alternative (per user only): in the popup, set Type, then use **Standard \* → Save As**, give it a name and tick **Set as Default**. This works only for the user who saves it. The code below works for everybody.
 
@@ -28,7 +28,7 @@ How it works: when the popup opens, FPM calls `GET_DATA` with event `FPM_OPEN_DI
 4. Tab **Methods** → put the cursor on the line **`IF_FPM_GUIBB_SEARCH~GET_DATA`**.
 5. Menu **Edit → Enhancement Operations → Insert Post-Method**.
 6. Click the button in the *Post-Exit* column → the editor opens `IPO_ZENH_MOC_ADD_ACT_DEF_TYPE~GET_DATA`.
-   In a post-method the standard exporting parameters are **changing**, so `EV_SEARCH_CRITERIA_CHANGED`, `ET_RESULT_LIST` and `CT_FPM_SEARCH_CRITERIA` can all be set. The private attributes and methods of the class (`MT_RESULT`, `MV_AS_CHILD`, `GET_CR_TYPE`) are reached with `core_object->`.
+   In a post-method the standard exporting parameters are **changing**, so `EV_SEARCH_CRITERIA_CHANGED`, `ET_RESULT_LIST` and `CT_FPM_SEARCH_CRITERIA` can all be set. The private attributes and methods of the class (`MT_RESULT`, `GET_CR_TYPE`) are reached with `core_object->`.
 7. Paste between `METHOD ...` and `ENDMETHOD.`:
 
 ```abap
@@ -48,23 +48,36 @@ How it works: when the popup opens, FPM calls `GET_DATA` with event `FPM_OPEN_DI
           lt_found    TYPE /iam/if_config_access_act=>tt_result_fields,
           ls_found    TYPE /iam/if_config_access_act=>ts_result_fields,
           ls_result   TYPE /moc/s_ui_activity_template,
-          lt_result   TYPE /moc/t_ui_activity_template.
+          lt_result   TYPE /moc/t_ui_activity_template,
+          lwv_found   TYPE abap_bool.
 
-*   Only when the popup opens, and only for "Add" on the MOC itself
-*   (not "add as child" from an activity)
+    FIELD-SYMBOLS <ls_crit> LIKE LINE OF ct_fpm_search_criteria.
+
+*   Only when the popup opens. (MV_AS_CHILD is not checked: in this
+*   system the MOC "Add" popup is configured with AS_CHILD = X too)
     CHECK io_event->mv_event_id = 'FPM_OPEN_DIALOG'.
-    CHECK core_object->mv_as_child = abap_false.
 
-*   User / variant already has a Type filter -> keep it, no auto search
-    READ TABLE ct_fpm_search_criteria TRANSPORTING NO FIELDS
-         WITH KEY search_attribute = lc_attr_type.
-    CHECK sy-subrc <> 0.
+*   1. Type filter: the filter bar always sends a row for every visible
+*      field, with an EMPTY value when nothing is entered.
+*      - row with another type entered by the user -> keep, do nothing
+*      - row empty (or Z21)                       -> set Z21
+*      - no row                                    -> add one
+    LOOP AT ct_fpm_search_criteria ASSIGNING <ls_crit>
+         WHERE search_attribute = lc_attr_type.
+      lwv_found = abap_true.
+      IF <ls_crit>-low IS NOT INITIAL AND <ls_crit>-low <> lc_ext_type.
+        RETURN.                              " user chose another type
+      ENDIF.
+      <ls_crit>-operator = if_fpm_guibb_search=>gc_operators-is.
+      <ls_crit>-low      = lc_ext_type.
+    ENDLOOP.
 
-*   1. Show the filter "Type is Z21"
-    ls_crit-search_attribute = lc_attr_type.
-    ls_crit-operator         = if_fpm_guibb_search=>gc_operators-is.
-    ls_crit-low              = lc_ext_type.
-    APPEND ls_crit TO ct_fpm_search_criteria.
+    IF lwv_found = abap_false.
+      ls_crit-search_attribute = lc_attr_type.
+      ls_crit-operator         = if_fpm_guibb_search=>gc_operators-is.
+      ls_crit-low              = lc_ext_type.
+      APPEND ls_crit TO ct_fpm_search_criteria.
+    ENDIF.
     ev_search_criteria_changed = abap_true.
 
 *   2. Run the same search as "Go" (same standard API, same
@@ -101,6 +114,14 @@ How it works: when the popup opens, FPM calls `GET_DATA` with event `FPM_OPEN_DI
 *   3. Hand the result to the popup (feeder keeps it for OK)
     core_object->mt_result = lt_result.
     et_result_list         = lt_result.
+```
+
+**If the list is still empty** although the debugger shows rows in `ET_RESULT_LIST` at the end of the post-method, the popup doesn't take results at open time in your release. Then replace part 2 and part 3 (from `APPEND VALUE #( sign = 'I'` to the end) with this single statement. It asks FPM to press **Go** for the user, and the standard search then runs with the Z21 filter:
+
+```abap
+*   2. Let FPM run the standard search ("Go") right after the popup opens
+    cl_fpm_factory=>get_instance( )->raise_event_by_id(
+      if_fpm_guibb_search=>fpm_execute_search ).
 ```
 
 8. **Save** and **Activate** (activate the enhancement implementation itself as well).
