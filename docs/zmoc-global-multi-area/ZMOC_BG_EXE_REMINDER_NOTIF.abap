@@ -457,7 +457,8 @@ FORM f_send_mail USING    i_moc         TYPE gty_moc
   PERFORM f_add_row USING `Activity ID` lwv_id_ext       CHANGING lwv_rows.
   PERFORM f_add_row USING `Activity`    i_act_name       CHANGING lwv_rows.
   PERFORM f_add_row USING `Notified On` lwv_since        CHANGING lwv_rows.
-  PERFORM f_add_row USING `Pending For` |More than { lwv_pending }| CHANGING lwv_rows.
+  DATA(lwv_pend_txt) = |More than { lwv_pending }|.
+  PERFORM f_add_row USING `Pending For` lwv_pend_txt     CHANGING lwv_rows.
 
   DATA(lwv_owner) = escape( val    = condense( CONV string( i_moc-owner_name ) )
                             format = cl_abap_format=>e_html_text ).
